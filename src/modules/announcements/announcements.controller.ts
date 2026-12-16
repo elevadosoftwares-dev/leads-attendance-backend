@@ -9,22 +9,22 @@ type IdParams = { id: number };
 
 export async function list(req: Request, res: Response) {
   const { category, page, pageSize } = parsedQuery<ListAnnouncementsQuery>(req);
-  ok(res, await announcementsService.list(category, page, pageSize));
+  ok(res, await announcementsService.list(currentUser(req), category, page, pageSize));
 }
 
 export async function get(req: Request, res: Response) {
-  ok(res, await announcementsService.get(parsedParams<IdParams>(req).id));
+  ok(res, await announcementsService.get(currentUser(req), parsedParams<IdParams>(req).id));
 }
 
 export async function create(req: Request, res: Response) {
-  ok(res, await announcementsService.create(currentUser(req).id, req.body), 201);
+  ok(res, await announcementsService.create(currentUser(req), req.body), 201);
 }
 
 export async function update(req: Request, res: Response) {
-  ok(res, await announcementsService.update(parsedParams<IdParams>(req).id, req.body));
+  ok(res, await announcementsService.update(currentUser(req), parsedParams<IdParams>(req).id, req.body));
 }
 
 export async function remove(req: Request, res: Response) {
-  await announcementsService.remove(parsedParams<IdParams>(req).id);
+  await announcementsService.remove(currentUser(req), parsedParams<IdParams>(req).id);
   ok(res, {});
 }

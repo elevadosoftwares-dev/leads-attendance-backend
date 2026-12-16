@@ -613,7 +613,7 @@ paths:
     get:
       tags: [Tasks]
       operationId: listMyTasks
-      summary: Own tasks due on a date (EMPLOYEE)
+      summary: Own tasks due on a date (My tasks - EMPLOYEE, or an ADMIN given tasks by the super admin)
       description: Ordered IN_PROGRESS, then TODO/CARRIED_OVER by due time, then COMPLETED.
       parameters:
         - name: date
@@ -651,7 +651,10 @@ paths:
     get:
       tags: [Tasks]
       operationId: getTask
-      summary: Task detail (EMPLOYEE own, or ADMIN)
+      summary: Task detail (own part for an assignee; the roll-up for an admin who manages it)
+      description: |
+        An assignee (employee, or an admin given the task by the super admin) gets their own part. Otherwise admins
+        get the roll-up of tasks they manage; tasks with an admin assignee are managed by the super admin only.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '200': { $ref: '#/components/responses/Task' }
@@ -663,10 +666,11 @@ paths:
     patch:
       tags: [Tasks]
       operationId: updateTaskStatus
-      summary: Advance a task (EMPLOYEE own)
+      summary: Move your part of a task on, or reopen it (assignee)
       description: |
-        Allowed moves: TODO → IN_PROGRESS, CARRIED_OVER → IN_PROGRESS, IN_PROGRESS → COMPLETED.
-        Anything else is `400 VALIDATION_ERROR`. Completing sets `completedUtc`.
+        Allowed moves: TODO → IN_PROGRESS, CARRIED_OVER → IN_PROGRESS, IN_PROGRESS → COMPLETED, and
+        COMPLETED → IN_PROGRESS (undo "Completed", e.g. to fix the proof). Anything else is `400 VALIDATION_ERROR`.
+        Completing sets `completedUtc`; reopening clears it.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -688,7 +692,7 @@ paths:
     post:
       tags: [Tasks]
       operationId: uploadTaskAttachment
-      summary: Upload an inspection report to a task (EMPLOYEE own)
+      summary: Upload an inspection report to a task (assignee)
       description: One file in field `file`. pdf, jpg/jpeg, png, docx or xlsx; max MAX_UPLOAD_MB (10 MB). The extension, MIME type and file signature must all agree.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
@@ -796,7 +800,9 @@ paths:
         `dueDate` + `dueTime` are company-timezone local time. Give at least one of `assigneeIds`, `assigneeId` or
         `teamId`; a team adds its current members. Each assignee works on their own part (own status and due date)
         and the task is `COMPLETED` once everyone has completed theirs. Every assignee gets a "New task assigned" push.
-        Assignees must be active employees in offices you manage.
+        Assignees must be active employees in offices you manage. The super admin may also assign admins (their
+        "My tasks"); a task with an admin assignee is then managed by the super admin only (403 for admins, and it is
+        left out of their task lists and stats).
       requestBody:
         required: true
         content:
@@ -962,6 +968,8 @@ paths:
                 body: { type: string, minLength: 1, maxLength: 20000 }
                 category: { $ref: '#/components/schemas/AnnouncementCategory' }
                 isPinned: { type: boolean, default: false }
+                audience:
+                  $ref: '#/components/schemas/AnnouncementAudience'
                 notify: { type: boolean, default: false }
       responses:
         '201':
@@ -995,6 +1003,7 @@ paths:
                 body: { type: string, minLength: 1, maxLength: 20000 }
                 category: { $ref: '#/components/schemas/AnnouncementCategory' }
                 isPinned: { type: boolean }
+                audience: { $ref: '#/components/schemas/AnnouncementAudience' }
                 notify: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Announcement' }
@@ -1162,7 +1171,8 @@ paths:
         `shiftEnd` (which must stay later than the start), or edit
         an admin account; the super admin account can only be renamed by itself (`403 FORBIDDEN` otherwise).
         Nobody changes their own role (`400 VALIDATION_ERROR`); only the super admin changes an admin's own offices. Role changes apply at once, even to tokens already
-        issued, and demoted admins are disconnected from `/admin`.
+        issued, and demoted admins are disconnected from `/admin`. A promoted employee leaves their teams (teams hold
+        employees only) and keeps their tasks, which they see in "My tasks".
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -2709,6 +2719,13 @@ components:
     TaskStatus: { type: string, enum: [TODO, IN_PROGRESS, COMPLETED, CARRIED_OVER] }
     Priority: { type: string, enum: [LOW, MEDIUM, HIGH] }
     AnnouncementCategory: { type: string, enum: [SAFETY, GENERAL, EVENTS] }
+    AnnouncementAudience:
+      type: string
+      enum: [ALL, ADMINS]
+      default: ALL
+      description: |
+        ALL: everyone. ADMINS: admins and the super admin only; employees never see it. Only the super admin posts,
+        changes or deletes ADMINS announcements (403 for admins).
 
     TokenPair:
       type: object
@@ -2770,8 +2787,12 @@ components:
       allOf:
         - $ref: '#/components/schemas/UserRef'
         - type: object
-          required: [status, dueUtc, completedUtc]
+          required: [role, status, dueUtc, completedUtc]
           properties:
+            role:
+              type: string
+              enum: [EMPLOYEE, ADMIN]
+              description: ADMIN for a task the super admin gave to an admin.
             status: { $ref: '#/components/schemas/TaskStatus' }
             dueUtc:
               {
@@ -2941,6 +2962,7 @@ components:
           isLate,
           clockInDistanceMeters,
           office,
+          timezone,
         ]
       properties:
         id: { type: integer, example: 10 }
@@ -2963,12 +2985,21 @@ components:
           description: Why an admin recorded it by hand (MANUAL records).
         correction:
           oneOf: [{ $ref: '#/components/schemas/AttendanceCorrection' }, { type: 'null' }]
+        timezone:
+          type: string
+          example: Asia/Kolkata
+          description: |
+            Company timezone (IANA) the shift was recorded under. Show its local times in this zone: a later change
+            of the company timezone doesn't move them.
 
     HistoryDay:
       type: object
       required:
         [workDate, clockInUtc, clockOutUtc, durationMinutes, method, isLate, tasksCompleted, tasksTotal]
       properties:
+        timezone:
+          type: string
+          description: Company timezone the shift was recorded under (see Attendance.timezone).
         workDate: { $ref: '#/components/schemas/WorkDate' }
         clockInUtc: { type: string, format: date-time }
         clockOutUtc: { type: [string, 'null'], format: date-time }
@@ -3054,13 +3085,14 @@ components:
 
     Announcement:
       type: object
-      required: [id, title, body, category, isPinned, createdUtc, author]
+      required: [id, title, body, category, isPinned, audience, createdUtc, author]
       properties:
         id: { type: integer, example: 3 }
         title: { type: string, example: Safety Briefing Tomorrow }
         body: { type: string }
         category: { $ref: '#/components/schemas/AnnouncementCategory' }
         isPinned: { type: boolean }
+        audience: { $ref: '#/components/schemas/AnnouncementAudience' }
         createdUtc: { type: string, format: date-time }
         author:
           type: object

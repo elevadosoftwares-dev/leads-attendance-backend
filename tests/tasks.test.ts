@@ -87,6 +87,7 @@ describe('GET /tasks/:id', () => {
           id: mark.id,
           name: 'Mark Tan',
           initials: 'MT',
+          role: 'EMPLOYEE',
           status: 'TODO',
           dueUtc: combineWorkDateAndTime(today, '11:00').toISOString().replace('.000Z', 'Z'),
           completedUtc: null,
@@ -132,15 +133,29 @@ describe('PATCH /tasks/:id/status', () => {
     expect((await patch(mark, id, 'IN_PROGRESS')).body.data.status).toBe('IN_PROGRESS');
   });
 
-  it('rejects skipping or reversing steps', async () => {
+  it('rejects skipping steps', async () => {
     const todo = await task();
     const skip = await patch(mark, todo, 'COMPLETED');
     expect(skip.status).toBe(400);
     expect(skip.body.error.code).toBe('VALIDATION_ERROR');
-
-    const done = await task({ status: 'COMPLETED' });
-    expect((await patch(mark, done, 'IN_PROGRESS')).status).toBe(400);
     expect((await patch(mark, todo, 'TODO')).status).toBe(400);
+  });
+
+  it('reopens a completed part (undo "Completed") and clears its completion time', async () => {
+    const id = await task();
+    await patch(mark, id, 'IN_PROGRESS');
+    const done = await patch(mark, id, 'COMPLETED');
+    expect(done.body.data.status).toBe('COMPLETED');
+    expect(done.body.data.completedUtc).not.toBeNull();
+
+    const reopened = await patch(mark, id, 'IN_PROGRESS');
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.data.status).toBe('IN_PROGRESS');
+    expect(reopened.body.data.completedUtc).toBeNull();
+    expect(reopened.body.data.assignees[0]).toMatchObject({ status: 'IN_PROGRESS', completedUtc: null });
+
+    // The task can be completed again.
+    expect((await patch(mark, id, 'COMPLETED')).body.data.status).toBe('COMPLETED');
   });
 
   it('only lets the assignee change status', async () => {

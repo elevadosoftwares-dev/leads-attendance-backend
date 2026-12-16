@@ -218,6 +218,7 @@ describe('POST /admin/attendance/manual', () => {
       office: { id: officeId, name: 'LEADS Office Geofence' },
       manualReason: 'Phone battery died',
       correction: null,
+      timezone: 'Asia/Singapore',
     });
     expect(await scalar<number>('SELECT CreatedBy FROM dbo.Attendance')).toBe(admin.id);
     expect(await scalar<string>('SELECT ManualReason FROM dbo.Attendance')).toBe('Phone battery died');
@@ -414,6 +415,7 @@ describe('Socket.IO /admin namespace', () => {
             id: john.id,
             name: 'John Lim',
             initials: 'JL',
+            role: 'EMPLOYEE',
             status: 'TODO',
             dueUtc: created.body.data.dueUtc,
             completedUtc: null,

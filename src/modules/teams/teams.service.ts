@@ -37,12 +37,14 @@ const invalid = (field: string, message: string) =>
   AppError.validation(message, { fields: [{ field, message }] });
 
 /**
- * Active employees among `userIds` whose home office is in `scope`. Throws when any id is not one, naming them.
+ * Active employees (and admins, with `allowAdmins`) among `userIds` whose home office is in `scope`. Throws when
+ * any id is not one, naming them.
  */
 export async function requireAssignableEmployees(
   userIds: number[],
   scope: OfficeScope,
   field: string,
+  opts: { allowAdmins?: boolean } = {},
 ): Promise<number[]> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return [];
@@ -50,13 +52,17 @@ export async function requireAssignableEmployees(
   const list = bindIntList(request, 'user', ids);
   const result = await request.query<{ UserId: number; OfficeId: number }>(
     `SELECT UserId, OfficeId FROM dbo.Users
-      WHERE UserId IN (${list}) AND IsActive = 1 AND Role = N'EMPLOYEE'`,
+      WHERE UserId IN (${list}) AND IsActive = 1
+        AND Role IN (N'EMPLOYEE'${opts.allowAdmins ? ", N'ADMIN'" : ''})`,
   );
   const ok = new Set(result.recordset.filter((r) => inScope(scope, r.OfficeId)).map((r) => r.UserId));
   const bad = ids.filter((id) => !ok.has(id));
   if (bad.length > 0) {
-    throw AppError.validation('Assignees must be active employees in offices you manage', {
-      fields: [{ field, message: `not an active employee you manage: ${bad.join(', ')}` }],
+    const [many, one] = opts.allowAdmins
+      ? ['employees or admins', 'employee or admin']
+      : ['employees', 'employee'];
+    throw AppError.validation(`Assignees must be active ${many} in offices you manage`, {
+      fields: [{ field, message: `not an active ${one} you manage: ${bad.join(', ')}` }],
     });
   }
   return ids;

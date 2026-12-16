@@ -38,6 +38,7 @@ describe('admin announcements', () => {
       body: 'Details',
       category: 'SAFETY',
       isPinned: true,
+      audience: 'ALL',
       createdUtc: expect.stringMatching(/Z$/),
       author: { id: admin.id, name: 'Admin' },
     });

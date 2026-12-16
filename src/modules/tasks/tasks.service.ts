@@ -29,12 +29,15 @@ import type {
  * their own part.
  */
 
-/** Allowed employee status moves. CARRIED_OVER behaves like TODO on its new date. */
+/**
+ * Allowed assignee status moves. CARRIED_OVER behaves like TODO on its new date. COMPLETED → IN_PROGRESS reopens
+ * a part marked done by mistake (e.g. to add the right proof).
+ */
 const TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   TODO: ['IN_PROGRESS'],
   CARRIED_OVER: ['IN_PROGRESS'],
   IN_PROGRESS: ['COMPLETED'],
-  COMPLETED: [],
+  COMPLETED: ['IN_PROGRESS'],
 };
 
 const notFound = () => AppError.notFound('Task not found');
@@ -92,9 +95,13 @@ export async function listForDate(
   };
 }
 
-/** Admins may view tasks of people they manage; employees only tasks they are assigned. */
+/**
+ * An assignee (employee, or an admin given a task by the super admin) sees their own part; otherwise admins may
+ * view tasks in their scope.
+ */
 export async function getTask(user: AuthUser, taskId: number): Promise<TaskDetail> {
   if (isAdminRole(user.role)) {
+    if (await repo.findAssignment(taskId, user.id)) return assigneeDetail(taskId, user.id);
     await loadTask(taskId);
     await assertTaskInScope(user, taskId);
     return adminDetail(taskId);
@@ -185,10 +192,20 @@ export async function openAttachment(user: AuthUser, attachmentId: number) {
 
 // ---------- Admin ----------
 
-/** Forbidden unless some assignee of the task is based in an office the admin manages. */
+/**
+ * The tasks an admin manages: those with an assignee in their offices (narrowed to `officeId` when given). Tasks
+ * given to admins are managed by the super admin only.
+ */
+async function taskScope(actor: AuthUser, officeId?: number): Promise<repo.TaskScope> {
+  return {
+    officeIds: officeFilter(await scopeOf(actor), officeId),
+    employeeTasksOnly: actor.role !== 'SUPER_ADMIN',
+  };
+}
+
+/** Forbidden unless the task is one the admin manages. */
 async function assertTaskInScope(actor: AuthUser, taskId: number): Promise<void> {
-  const scope = await scopeOf(actor);
-  if (!(await repo.taskInOffices(taskId, scope.officeIds))) throw outsideScope();
+  if (!(await repo.taskInScope(taskId, await taskScope(actor)))) throw outsideScope();
 }
 
 /** Everyone the task should go to: the listed people plus the team's members, checked against the admin's offices. */
@@ -206,7 +223,10 @@ async function resolveAssignees(
       ],
     });
   }
-  return requireAssignableEmployees(all, await scopeOf(actor), input.teamId ? 'teamId' : 'assigneeIds');
+  // Only the super admin gives tasks to admins.
+  return requireAssignableEmployees(all, await scopeOf(actor), input.teamId ? 'teamId' : 'assigneeIds', {
+    allowAdmins: actor.role === 'SUPER_ADMIN',
+  });
 }
 
 function notifyAssignees(userIds: number[], taskId: number, title: string, heading: string): void {
@@ -246,8 +266,8 @@ export async function listForAdmin(
   query: AdminListQuery,
 ): Promise<Paginated<TaskSummaryWithAssignee>> {
   const { page, pageSize, officeId, ...filter } = query;
-  const officeIds = officeFilter(await scopeOf(actor), officeId);
-  const { rows, total } = await repo.listTasksForAdmin({ ...filter, officeIds }, page, pageSize);
+  const scope = await taskScope(actor, officeId);
+  const { rows, total } = await repo.listTasksForAdmin({ ...filter, scope }, page, pageSize);
   const assignees = await repo.listAssignees(rows.map((r) => r.TaskId));
   return {
     items: rows.map((r) => toTaskSummaryWithAssignee(r, assignees.get(r.TaskId) ?? [])),
@@ -261,7 +281,7 @@ export async function stats(
   actor: AuthUser,
   officeId?: number,
 ): Promise<{ pending: number; completed: number }> {
-  return repo.taskStats(officeFilter(await scopeOf(actor), officeId));
+  return repo.taskStats(await taskScope(actor, officeId));
 }
 
 export async function updateTask(

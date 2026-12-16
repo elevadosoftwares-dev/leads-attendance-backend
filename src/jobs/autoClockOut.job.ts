@@ -1,4 +1,5 @@
 import { fromDateColumn, withTransaction } from '../db/pool';
+import { shiftTimezone } from '../modules/attendance/attendance.mapper';
 import * as attendanceRepo from '../modules/attendance/attendance.repository';
 import { realtime } from '../services/realtime.service';
 import { logger } from '../utils/logger';
@@ -19,7 +20,8 @@ export async function runAutoClockOut(asOf: Date = new Date()): Promise<number[]
 
   for (const shift of open) {
     const workDate = fromDateColumn(shift.WorkDate);
-    const cutoff = combineWorkDateAndTime(workDate, AUTO_CLOCK_OUT_TIME);
+    // 23:59 in the timezone the shift was clocked in under (it may have changed since).
+    const cutoff = combineWorkDateAndTime(workDate, AUTO_CLOCK_OUT_TIME, shiftTimezone(shift));
     if (cutoff.getTime() > asOf.getTime()) continue; // the day isn't over yet
     const clockOut = cutoff < shift.ClockInUtc ? shift.ClockInUtc : cutoff;
 

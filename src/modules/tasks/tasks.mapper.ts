@@ -27,6 +27,7 @@ const person = (id: number, name: string): PersonRef => ({ id, name, initials: i
 export function toAssigneeDto(row: AssigneeRow): TaskAssigneeDto {
   return {
     ...person(row.UserId, row.Name),
+    role: row.Role,
     status: row.Status,
     dueUtc: isoUtc(row.DueUtc),
     completedUtc: isoUtc(row.CompletedUtc),

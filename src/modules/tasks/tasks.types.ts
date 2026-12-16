@@ -1,3 +1,5 @@
+import type { Role } from '../auth/auth.types';
+
 export const TASK_STATUSES = ['TODO', 'IN_PROGRESS', 'COMPLETED', 'CARRIED_OVER'] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
@@ -34,6 +36,8 @@ export interface PersonRef {
 
 /** One assignee's progress on a task. */
 export interface TaskAssigneeDto extends PersonRef {
+  /** EMPLOYEE, or ADMIN for a task the super admin gave to an admin. */
+  role: Role;
   status: TaskStatus;
   dueUtc: string;
   completedUtc: string | null;

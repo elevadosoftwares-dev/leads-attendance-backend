@@ -1,4 +1,5 @@
 import { bindIntList, createRequest, dateParam, sql, type Queryable } from '../../db/pool';
+import type { Role } from '../auth/auth.types';
 import { officeClause } from '../offices/office-scope';
 import type { Priority, TaskStatus } from './tasks.types';
 
@@ -26,6 +27,7 @@ export interface AssigneeRow {
   TaskId: number;
   UserId: number;
   Name: string;
+  Role: Role;
   Status: TaskStatus;
   DueUtc: Date;
   DueWorkDate: Date;
@@ -66,11 +68,29 @@ const ASSIGNMENT_SELECT = `
 const DAY_ORDER = `
   ORDER BY CASE ta.Status WHEN N'IN_PROGRESS' THEN 0 WHEN N'COMPLETED' THEN 2 ELSE 1 END, ta.DueUtc, t.TaskId`;
 
-/** "Some assignee of task t has a home office in the list" (null list = no filter). */
-function assigneeOfficeClause(request: sql.Request, officeIds: number[] | null): string {
-  if (officeIds === null) return '1 = 1';
-  return `EXISTS (SELECT 1 FROM dbo.TaskAssignees sa JOIN dbo.Users su ON su.UserId = sa.UserId
-                   WHERE sa.TaskId = t.TaskId AND ${officeClause(request, 'su.OfficeId', officeIds)})`;
+/**
+ * Which tasks an admin may see and manage. The super admin sees every task; an admin sees tasks with an assignee
+ * based in their offices, except tasks given to admins (`employeeTasksOnly`), which only the super admin manages.
+ */
+export interface TaskScope {
+  /** Null: every office. */
+  officeIds: number[] | null;
+  /** Leave out tasks that have an admin among their assignees. */
+  employeeTasksOnly: boolean;
+}
+
+/** SQL for "task t is in the scope". */
+function taskScopeClause(request: sql.Request, scope: TaskScope): string {
+  const parts: string[] = [];
+  if (scope.officeIds !== null) {
+    parts.push(`EXISTS (SELECT 1 FROM dbo.TaskAssignees sa JOIN dbo.Users su ON su.UserId = sa.UserId
+                   WHERE sa.TaskId = t.TaskId AND ${officeClause(request, 'su.OfficeId', scope.officeIds)})`);
+  }
+  if (scope.employeeTasksOnly) {
+    parts.push(`NOT EXISTS (SELECT 1 FROM dbo.TaskAssignees xa JOIN dbo.Users xu ON xu.UserId = xa.UserId
+                   WHERE xa.TaskId = t.TaskId AND xu.Role <> N'EMPLOYEE')`);
+  }
+  return parts.length > 0 ? parts.join(' AND ') : '1 = 1';
 }
 
 export async function listTasksForAssigneeOnDate(
@@ -115,7 +135,7 @@ export async function listAssignees(taskIds: number[], db?: Queryable): Promise<
   const request = await createRequest(db);
   const list = bindIntList(request, 'task', [...new Set(taskIds)]);
   const result = await request.query<AssigneeRow>(
-    `SELECT ta.TaskId, ta.UserId, u.Name, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+    `SELECT ta.TaskId, ta.UserId, u.Name, u.Role, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
        FROM dbo.TaskAssignees ta JOIN dbo.Users u ON u.UserId = ta.UserId
       WHERE ta.TaskId IN (${list})
       ORDER BY u.Name, u.UserId`,
@@ -345,11 +365,10 @@ export async function deleteTask(taskId: number, db: Queryable): Promise<string[
   return result.recordset.map((r) => r.StoredPath);
 }
 
-/** True when some assignee of the task has a home office in `officeIds` (null = any office). */
-export async function taskInOffices(taskId: number, officeIds: number[] | null): Promise<boolean> {
-  if (officeIds === null) return true;
+/** True when the task is in the admin's scope (see TaskScope). */
+export async function taskInScope(taskId: number, scope: TaskScope): Promise<boolean> {
   const request = await createRequest();
-  const clause = assigneeOfficeClause(request, officeIds);
+  const clause = taskScopeClause(request, scope);
   const result = await request
     .input('taskId', sql.Int, taskId)
     .query<{ n: number }>(`SELECT COUNT(*) AS n FROM dbo.Tasks t WHERE t.TaskId = @taskId AND ${clause}`);
@@ -361,7 +380,7 @@ export interface AdminTaskFilter {
   assigneeId?: number;
   teamId?: number;
   date?: string;
-  officeIds: number[] | null;
+  scope: TaskScope;
 }
 
 export async function listTasksForAdmin(
@@ -370,7 +389,7 @@ export async function listTasksForAdmin(
   pageSize: number,
 ): Promise<{ rows: TaskRow[]; total: number }> {
   const request = await createRequest();
-  const offices = assigneeOfficeClause(request, filter.officeIds);
+  const offices = taskScopeClause(request, filter.scope);
   request
     .input('status', sql.NVarChar(20), filter.status ?? null)
     .input('assigneeId', sql.Int, filter.assigneeId ?? null)
@@ -394,9 +413,9 @@ export async function listTasksForAdmin(
   return { total: recordsets[0][0].Total, rows: recordsets[1] };
 }
 
-export async function taskStats(officeIds: number[] | null): Promise<{ pending: number; completed: number }> {
+export async function taskStats(scope: TaskScope): Promise<{ pending: number; completed: number }> {
   const request = await createRequest();
-  const offices = assigneeOfficeClause(request, officeIds);
+  const offices = taskScopeClause(request, scope);
   const result = await request.query<{ pending: number; completed: number }>(
     `SELECT ISNULL(SUM(CASE WHEN t.Status <> N'COMPLETED' THEN 1 ELSE 0 END), 0) AS pending,
             ISNULL(SUM(CASE WHEN t.Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed

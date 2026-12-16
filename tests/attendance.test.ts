@@ -536,6 +536,8 @@ describe('GET /attendance/history', () => {
       tasksTotal: 2,
       manualReason: null,
       correction: null,
+      // Records made before shifts stored their timezone use the current company timezone.
+      timezone: 'Asia/Singapore',
     });
     expect(res.body.data.days[0].durationMinutes).toBeNull();
   });

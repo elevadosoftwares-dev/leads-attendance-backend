@@ -28,7 +28,7 @@ interface LiveRowShape {
 }
 
 interface TaskShape {
-  assignees?: { id: number }[];
+  assignees?: { id: number; role?: string }[];
 }
 
 let builders: RealtimeBuilders | null = null;
@@ -109,8 +109,13 @@ export const realtime = {
   tasksChanged(tasks: unknown[]): void {
     run('tasks', async (ns, b) => {
       for (const task of tasks) {
-        const assigneeIds = ((task as TaskShape).assignees ?? []).map((a) => a.id);
-        ns.to(roomsFor(await b.officesOfUsers(assigneeIds))).emit('task:updated', task);
+        const assignees = (task as TaskShape).assignees ?? [];
+        // Tasks given to admins are managed by the super admin only.
+        const adminTask = assignees.some((a) => a.role !== undefined && a.role !== 'EMPLOYEE');
+        const rooms = adminTask
+          ? [ALL_OFFICES_ROOM]
+          : roomsFor(await b.officesOfUsers(assignees.map((a) => a.id)));
+        ns.to(rooms).emit('task:updated', task);
       }
       await emitOverview(ns, b);
     });

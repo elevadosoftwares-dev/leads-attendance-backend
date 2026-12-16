@@ -1,5 +1,5 @@
 import { fromDateColumn } from '../../db/pool';
-import { isoUtc } from '../../utils/time';
+import { companyTimezone, isoUtc } from '../../utils/time';
 import type { AttendanceRow } from './attendance.repository';
 
 export interface AttendanceDto {
@@ -17,6 +17,11 @@ export interface AttendanceDto {
   manualReason: string | null;
   /** The latest correction of the times by an admin, if any. */
   correction: AttendanceCorrectionDto | null;
+  /**
+   * The company timezone (IANA) the shift was recorded under. Its local times are shown in this zone, so a later
+   * change of the company timezone doesn't shift them.
+   */
+  timezone: string;
 }
 
 export interface AttendanceCorrectionDto {
@@ -48,5 +53,11 @@ export function toAttendanceDto(row: AttendanceRow): AttendanceDto {
       row.OfficeId !== null && row.OfficeName !== null ? { id: row.OfficeId, name: row.OfficeName } : null,
     manualReason: row.ManualReason,
     correction: correctionOf(row),
+    timezone: shiftTimezone(row),
   };
+}
+
+/** The timezone of a shift's local times: the one it was recorded under, else the current company timezone. */
+export function shiftTimezone(row: { Timezone?: string | null }): string {
+  return row.Timezone ?? companyTimezone();
 }

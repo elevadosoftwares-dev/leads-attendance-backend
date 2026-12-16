@@ -130,6 +130,8 @@ export interface ReportAttendanceDetailRow extends ReportAttendanceRow {
   EditReason: string | null;
   /** The office the person clocked in at (null for records made before offices were tracked). */
   SiteName: string | null;
+  /** The timezone the shift was recorded under (null for older records). */
+  Timezone: string | null;
 }
 
 /** Attendance in [from, to] with times, for the day-by-day reports. */
@@ -145,6 +147,7 @@ export async function listAttendanceDetailInRange(
     .input('to', sql.Date, dateParam(to))
     .query<ReportAttendanceDetailRow>(
       `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.ClockInUtc, a.ClockOutUtc, a.ManualReason, a.EditReason,
+              a.Timezone,
               s.Name AS SiteName,
               CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS Minutes
          FROM dbo.Attendance a

@@ -5,6 +5,7 @@ import { AppError } from '../../utils/AppError';
 import { percent } from '../../utils/format';
 import {
   addDaysToWorkDate,
+  companyTimezone,
   computeIsLate,
   isoUtc,
   toLocalTime,
@@ -12,7 +13,7 @@ import {
   todayWorkDate,
 } from '../../utils/time';
 import type { AuthUser } from '../auth/auth.types';
-import { toAttendanceDto, type AttendanceDto } from '../attendance/attendance.mapper';
+import { shiftTimezone, toAttendanceDto, type AttendanceDto } from '../attendance/attendance.mapper';
 import * as attendanceRepo from '../attendance/attendance.repository';
 import { getHistory } from '../attendance/attendance.service';
 import { ALL_OFFICES, assertUserInScope, officeFilter, scopeOf } from '../offices/office-scope';
@@ -224,6 +225,7 @@ export async function addManualAttendance(
           ),
           reason: input.reason,
           createdBy: actor.id,
+          timezone: companyTimezone(),
         },
         tx,
       );
@@ -237,7 +239,7 @@ export async function addManualAttendance(
   realtime.attendanceChanged(input.userId);
   void pushService.notifyUsers([input.userId], {
     title: 'Attendance recorded',
-    body: `${input.workDate}: ${timeRange(clockIn, clockOut)}. ${input.reason}`,
+    body: `${input.workDate}: ${timeRange(clockIn, clockOut, companyTimezone())}. ${input.reason}`,
     data: { type: 'ATTENDANCE', attendanceId: String(attendanceId), workDate: input.workDate },
   });
   return toAttendanceDto((await attendanceRepo.findAttendanceById(attendanceId))!);
@@ -283,8 +285,8 @@ export async function getAttendanceRecord(
   return adminAttendanceDto(attendanceId);
 }
 
-const timeRange = (inUtc: Date, outUtc: Date | null) =>
-  `${toLocalTime(inUtc)}${outUtc ? ` to ${toLocalTime(outUtc)}` : ' (still open)'}`;
+const timeRange = (inUtc: Date, outUtc: Date | null, tz: string) =>
+  `${toLocalTime(inUtc, tz)}${outUtc ? ` to ${toLocalTime(outUtc, tz)}` : ' (still open)'}`;
 
 /**
  * Corrects the clock-in and/or clock-out time of any record (geofence or manual). The record keeps its work date;
@@ -305,9 +307,11 @@ export async function correctAttendance(
         ? null
         : toSeconds(input.clockOutUtc);
 
-  if (toWorkDate(clockIn) !== workDate) {
+  // The record's own timezone: a later change of the company timezone doesn't move its work date.
+  const tz = shiftTimezone(record);
+  if (toWorkDate(clockIn, tz) !== workDate) {
     throw AppError.validation('clockInUtc must fall on the record’s work date (company time)', {
-      fields: [{ field: 'clockInUtc', message: `falls on ${toWorkDate(clockIn)}, not ${workDate}` }],
+      fields: [{ field: 'clockInUtc', message: `falls on ${toWorkDate(clockIn, tz)}, not ${workDate}` }],
     });
   }
   if (clockOut && clockOut.getTime() <= clockIn.getTime()) {
@@ -330,7 +334,7 @@ export async function correctAttendance(
     (await findOfficeForUser(record.UserId));
   const isLate =
     user && office
-      ? computeIsLate(clockIn, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes)
+      ? computeIsLate(clockIn, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes, tz)
       : record.IsLate;
 
   try {
@@ -354,7 +358,7 @@ export async function correctAttendance(
   realtime.attendanceChanged(record.UserId);
   void pushService.notifyUsers([record.UserId], {
     title: 'Attendance corrected',
-    body: `${workDate}: ${timeRange(clockIn, clockOut)}. ${input.reason}`,
+    body: `${workDate}: ${timeRange(clockIn, clockOut, tz)}. ${input.reason}`,
     data: { type: 'ATTENDANCE', attendanceId: String(attendanceId), workDate },
   });
   return adminAttendanceDto(attendanceId);

@@ -17,6 +17,8 @@ export interface AttendanceRow {
   EditedByName: string | null;
   EditedUtc: Date | null;
   EditReason: string | null;
+  /** The company timezone the shift was recorded under; null for older records (use the current one). */
+  Timezone: string | null;
 }
 
 const ATTENDANCE_COLUMNS = `
@@ -24,7 +26,7 @@ const ATTENDANCE_COLUMNS = `
   CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS DurationMinutes,
   a.Method, a.IsLate, a.InDistanceMeters, a.OfficeId,
   (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = a.OfficeId) AS OfficeName,
-  a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason,
+  a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason, a.Timezone,
   (SELECT e.Name FROM dbo.Users e WHERE e.UserId = a.EditedBy) AS EditedByName`;
 
 /** The user's open shift, if any. `lock` takes an update lock for the rest of the transaction. */
@@ -83,6 +85,7 @@ export async function insertGeofenceClockIn(
   clockInUtc: Date,
   isLate: boolean,
   location: LocationFix,
+  timezone: string,
 ): Promise<number> {
   const request = await createRequest();
   const result = await request
@@ -95,11 +98,13 @@ export async function insertGeofenceClockIn(
     .input('distance', sql.Decimal(12, 2), location.distanceMeters)
     .input('isLate', sql.Bit, isLate)
     .input('officeId', sql.Int, officeId)
+    .input('timezone', sql.NVarChar(64), timezone)
     .query<{ AttendanceId: number }>(
       `INSERT INTO dbo.Attendance (UserId, OfficeId, WorkDate, ClockInUtc, InLat, InLng, InAccuracy, InDistanceMeters,
-                                   Method, IsLate)
+                                   Method, IsLate, Timezone)
        OUTPUT INSERTED.AttendanceId
-       VALUES (@userId, @officeId, @workDate, @clockIn, @lat, @lng, @accuracy, @distance, N'GEOFENCE', @isLate)`,
+       VALUES (@userId, @officeId, @workDate, @clockIn, @lat, @lng, @accuracy, @distance, N'GEOFENCE', @isLate,
+               @timezone)`,
     );
   return result.recordset[0]!.AttendanceId;
 }
@@ -135,6 +140,7 @@ export interface ManualAttendance {
   isLate: boolean;
   reason: string;
   createdBy: number;
+  timezone: string;
 }
 
 export async function insertManualAttendance(record: ManualAttendance, db?: Queryable): Promise<number> {
@@ -148,11 +154,13 @@ export async function insertManualAttendance(record: ManualAttendance, db?: Quer
     .input('reason', sql.NVarChar(500), record.reason)
     .input('createdBy', sql.Int, record.createdBy)
     .input('officeId', sql.Int, record.officeId)
+    .input('timezone', sql.NVarChar(64), record.timezone)
     .query<{ AttendanceId: number }>(
       `INSERT INTO dbo.Attendance (UserId, OfficeId, WorkDate, ClockInUtc, ClockOutUtc, Method, IsLate, ManualReason,
-                                   CreatedBy)
+                                   CreatedBy, Timezone)
        OUTPUT INSERTED.AttendanceId
-       VALUES (@userId, @officeId, @workDate, @clockIn, @clockOut, N'MANUAL', @isLate, @reason, @createdBy)`,
+       VALUES (@userId, @officeId, @workDate, @clockIn, @clockOut, N'MANUAL', @isLate, @reason, @createdBy,
+               @timezone)`,
     );
   return result.recordset[0]!.AttendanceId;
 }

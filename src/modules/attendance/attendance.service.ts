@@ -6,6 +6,7 @@ import { percent } from '../../utils/format';
 import { haversineMeters } from '../../utils/geo';
 import {
   combineWorkDateAndTime,
+  companyTimezone,
   computeIsLate,
   currentMonth,
   elapsedMinutes,
@@ -35,7 +36,7 @@ import { approvedLeavesInRange } from '../leaves/leaves.service';
 import * as tasksRepo from '../tasks/tasks.repository';
 import type { TaskSummary } from '../tasks/tasks.types';
 import { findUserById } from '../users/users.repository';
-import { correctionOf, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
+import { correctionOf, shiftTimezone, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
 import * as repo from './attendance.repository';
 import type { ClockInInput, ClockOutInput } from './attendance.schemas';
 
@@ -211,12 +212,20 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
     computeIsLate(now, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes);
   let attendanceId: number;
   try {
-    attendanceId = await repo.insertGeofenceClockIn(userId, office.OfficeId, workDate, now, isLate, {
-      latitude: input.latitude,
-      longitude: input.longitude,
-      accuracy: input.accuracy,
-      distanceMeters: distance,
-    });
+    attendanceId = await repo.insertGeofenceClockIn(
+      userId,
+      office.OfficeId,
+      workDate,
+      now,
+      isLate,
+      {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracy: input.accuracy,
+        distanceMeters: distance,
+      },
+      companyTimezone(),
+    );
   } catch (err) {
     // A concurrent clock-in won the race: the open-shift / one-per-day unique indexes reject this one.
     if (isUniqueViolation(err)) throw alreadyClockedIn();
@@ -383,6 +392,7 @@ export async function getHistory(userId: number, month: string = currentMonth())
       tasksTotal: r.TasksTotal,
       manualReason: r.ManualReason,
       correction: correctionOf(r),
+      timezone: shiftTimezone(r),
     })),
     leaves: leaves.map((l) => ({
       id: l.id,

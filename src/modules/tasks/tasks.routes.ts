@@ -13,13 +13,16 @@ import {
   updateTaskBody,
 } from './tasks.schemas';
 
-/** Employee task routes, mounted at /tasks. */
+/**
+ * "My tasks" routes, mounted at /tasks: for employees, and for admins given tasks by the super admin.
+ * (requireRole('ADMIN') also lets the super admin in; they are never an assignee, so they see no tasks.)
+ */
 export const tasksRouter = Router();
 
 tasksRouter.use(authenticate);
 tasksRouter.get(
   '/',
-  requireRole('EMPLOYEE'),
+  requireRole('EMPLOYEE', 'ADMIN'),
   validate({ query: listTasksQuery }),
   asyncHandler(controller.list),
 );
@@ -31,13 +34,13 @@ tasksRouter.get(
 );
 tasksRouter.patch(
   '/:id/status',
-  requireRole('EMPLOYEE'),
+  requireRole('EMPLOYEE', 'ADMIN'),
   validate({ params: idParam, body: updateStatusBody }),
   asyncHandler(controller.updateStatus),
 );
 tasksRouter.post(
   '/:id/attachments',
-  requireRole('EMPLOYEE'),
+  requireRole('EMPLOYEE', 'ADMIN'),
   validate({ params: idParam }),
   asyncHandler(controller.ensureOwnTask),
   singleFileUpload,

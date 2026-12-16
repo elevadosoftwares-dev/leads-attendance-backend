@@ -103,6 +103,15 @@ export async function setMembers(teamId: number, userIds: number[], db: Queryabl
   }
 }
 
+/** Takes a user out of every team (teams hold employees only). Returns the teams they left. */
+export async function removeUserFromTeams(userId: number, db: Queryable): Promise<number[]> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('userId', sql.Int, userId)
+    .query<{ TeamId: number }>('DELETE FROM dbo.TeamMembers OUTPUT DELETED.TeamId WHERE UserId = @userId');
+  return result.recordset.map((r) => r.TeamId);
+}
+
 export async function deactivateTeam(teamId: number): Promise<void> {
   const request = await createRequest();
   await request

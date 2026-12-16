@@ -1,3 +1,4 @@
+import { shiftTimezone } from '../attendance/attendance.mapper';
 import { fromDateColumn } from '../../db/pool';
 import { dayOfWeek, isoUtc, isWeekend, toLocalTime, todayWorkDate, toWorkDate } from '../../utils/time';
 import type { AuthUser } from '../auth/auth.types';
@@ -250,8 +251,8 @@ export async function dailyAttendanceReport(
         return {
           ...person(p),
           status,
-          clockIn: r ? toLocalTime(r.ClockInUtc) : null,
-          clockOut: r?.ClockOutUtc ? toLocalTime(r.ClockOutUtc) : null,
+          clockIn: r ? toLocalTime(r.ClockInUtc, shiftTimezone(r)) : null,
+          clockOut: r?.ClockOutUtc ? toLocalTime(r.ClockOutUtc, shiftTimezone(r)) : null,
           minutes: r?.Minutes ?? null,
           method: r?.Method ?? null,
           site: r?.SiteName ?? null,

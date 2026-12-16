@@ -9,6 +9,7 @@ import type { AuthUser, Role } from '../auth/auth.types';
 import * as devicesRepo from '../devices/devices.repository';
 import { assertUserInScope, inScope, officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
 import * as officesRepo from '../offices/offices.repository';
+import * as teamsRepo from '../teams/teams.repository';
 import { toAdminUserDto, type AdminUserDto } from './users.mapper';
 import * as usersRepo from './users.repository';
 import type { UserRow, UserStatus } from './users.repository';
@@ -154,6 +155,8 @@ export async function updateUser(
     assertUserShift(user, input);
     const { linkedOfficeIds: _linked, ...changes } = input;
     await usersRepo.updateUser(userId, changes, tx);
+    // Teams hold employees: a promoted employee leaves their teams. Their tasks stay with them ("My tasks").
+    if (user.Role === 'EMPLOYEE' && input.role === 'ADMIN') await teamsRepo.removeUserFromTeams(userId, tx);
     if (linked !== undefined) await officesRepo.setLinkedOffices(userId, linked, tx);
     // A new home office is never also a linked one.
     else if (input.officeId !== undefined) {

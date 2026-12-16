@@ -80,9 +80,9 @@ jobs:
       - name: Build
         run: npm run build
 
-      # 8. Package production build
+      # 8. Package production build and the SQL migrations it needs
       - name: Package build
-        run: tar -czf dist.tar.gz dist/
+        run: tar -czf dist.tar.gz dist/ db/migrations/
 
       # 9. Configure SSH
       - name: Configure SSH
@@ -137,6 +137,19 @@ jobs:
           tar -xzf "$ARCHIVE" -C "$STAGING"
 
           test -f "$STAGING/dist/src/server.js"
+          test -f "$STAGING/dist/scripts/migrate.js"
+
+          # Apply new database migrations before switching code. Run from the app folder so the
+          # server's .env is used; the new build finds its migrations in $STAGING/db/migrations.
+          # Migrations only add to the schema, so the running (old) build keeps working meanwhile.
+          # A failure stops the deploy here with the old build still live.
+          echo "Running database migrations..."
+          (cd "$APP" && NODE_ENV=production node "$STAGING/dist/scripts/migrate.js")
+
+          # Keep the server's copy of the migrations in step with the deployed build.
+          mkdir -p "$APP/db"
+          rm -rf "$APP/db/migrations"
+          cp -r "$STAGING/db/migrations" "$APP/db/migrations"
 
           mkdir -p "$BACKUP"
 

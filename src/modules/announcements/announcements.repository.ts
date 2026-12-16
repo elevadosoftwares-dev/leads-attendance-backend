@@ -1,5 +1,5 @@
 import { createRequest, sql } from '../../db/pool';
-import type { AnnouncementCategory } from './announcements.schemas';
+import type { AnnouncementAudience, AnnouncementCategory } from './announcements.schemas';
 
 export interface AnnouncementRow {
   AnnouncementId: number;
@@ -7,35 +7,49 @@ export interface AnnouncementRow {
   Body: string;
   Category: AnnouncementCategory;
   IsPinned: boolean;
+  Audience: AnnouncementAudience;
   CreatedUtc: Date;
   CreatedBy: number;
   AuthorName: string;
 }
 
 const SELECT = `
-  SELECT a.AnnouncementId, a.Title, a.Body, a.Category, a.IsPinned, a.CreatedUtc, a.CreatedBy, u.Name AS AuthorName
+  SELECT a.AnnouncementId, a.Title, a.Body, a.Category, a.IsPinned, a.Audience, a.CreatedUtc, a.CreatedBy,
+         u.Name AS AuthorName
     FROM dbo.Announcements a JOIN dbo.Users u ON u.UserId = a.CreatedBy`;
 
-export async function listPinned(category?: AnnouncementCategory): Promise<AnnouncementRow[]> {
+/** Employees see announcements for everyone; admins also see the admins-only ones. */
+export interface AnnouncementFilter {
+  category?: AnnouncementCategory;
+  includeAdminOnly: boolean;
+}
+
+const VISIBLE = `a.IsDeleted = 0 AND (@category IS NULL OR a.Category = @category)
+  AND (@adminOnly = 1 OR a.Audience = N'ALL')`;
+
+export async function listPinned(filter: AnnouncementFilter): Promise<AnnouncementRow[]> {
   const request = await createRequest();
-  const result = await request.input('category', sql.NVarChar(20), category ?? null).query<AnnouncementRow>(
-    `${SELECT} WHERE a.IsDeleted = 0 AND a.IsPinned = 1 AND (@category IS NULL OR a.Category = @category)
-       ORDER BY a.CreatedUtc DESC, a.AnnouncementId DESC`,
-  );
+  const result = await request
+    .input('category', sql.NVarChar(20), filter.category ?? null)
+    .input('adminOnly', sql.Bit, filter.includeAdminOnly)
+    .query<AnnouncementRow>(
+      `${SELECT} WHERE ${VISIBLE} AND a.IsPinned = 1 ORDER BY a.CreatedUtc DESC, a.AnnouncementId DESC`,
+    );
   return result.recordset;
 }
 
 export async function listUnpinned(
-  category: AnnouncementCategory | undefined,
+  filter: AnnouncementFilter,
   page: number,
   pageSize: number,
 ): Promise<{ rows: AnnouncementRow[]; total: number }> {
   const request = await createRequest();
   request
-    .input('category', sql.NVarChar(20), category ?? null)
+    .input('category', sql.NVarChar(20), filter.category ?? null)
+    .input('adminOnly', sql.Bit, filter.includeAdminOnly)
     .input('offset', sql.Int, (page - 1) * pageSize)
     .input('pageSize', sql.Int, pageSize);
-  const where = 'WHERE a.IsDeleted = 0 AND a.IsPinned = 0 AND (@category IS NULL OR a.Category = @category)';
+  const where = `WHERE ${VISIBLE} AND a.IsPinned = 0`;
   const result = await request.query(
     `SELECT COUNT(*) AS Total FROM dbo.Announcements a ${where};
      ${SELECT} ${where}
@@ -59,6 +73,7 @@ export interface NewAnnouncement {
   body: string;
   category: AnnouncementCategory;
   isPinned: boolean;
+  audience: AnnouncementAudience;
   createdBy: number;
 }
 
@@ -69,11 +84,12 @@ export async function insertAnnouncement(a: NewAnnouncement): Promise<number> {
     .input('body', sql.NVarChar(sql.MAX), a.body)
     .input('category', sql.NVarChar(20), a.category)
     .input('isPinned', sql.Bit, a.isPinned)
+    .input('audience', sql.NVarChar(10), a.audience)
     .input('createdBy', sql.Int, a.createdBy)
     .query<{ AnnouncementId: number }>(
-      `INSERT INTO dbo.Announcements (Title, Body, Category, IsPinned, CreatedBy)
+      `INSERT INTO dbo.Announcements (Title, Body, Category, IsPinned, Audience, CreatedBy)
        OUTPUT INSERTED.AnnouncementId
-       VALUES (@title, @body, @category, @isPinned, @createdBy)`,
+       VALUES (@title, @body, @category, @isPinned, @audience, @createdBy)`,
     );
   return result.recordset[0]!.AnnouncementId;
 }
@@ -99,6 +115,10 @@ export async function updateAnnouncement(id: number, changes: AnnouncementUpdate
   if (changes.isPinned !== undefined) {
     request.input('isPinned', sql.Bit, changes.isPinned);
     sets.push('IsPinned = @isPinned');
+  }
+  if (changes.audience !== undefined) {
+    request.input('audience', sql.NVarChar(10), changes.audience);
+    sets.push('Audience = @audience');
   }
   sets.push('UpdatedUtc = SYSUTCDATETIME()');
   const result = await request
