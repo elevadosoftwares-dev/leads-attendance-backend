@@ -19,6 +19,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
+    # Throwaway SQL Server for the integration tests. It lives only for this job and is not the
+    # production database, so its password is a per-run CI value, not a secret.
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_SA_PASSWORD: Ci-Test-${{ github.run_id }}-Pw!
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -C -b -Q 'SELECT 1' -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 20s
+
     steps:
       # 1. Get source code
       - name: Checkout repository
@@ -45,7 +62,19 @@ jobs:
 
       # 6. Automated tests
       - name: Run tests
-        run: npm test
+        env:
+          DB_SERVER: localhost
+          DB_PORT: 1433
+          DB_USER: sa
+          DB_PASSWORD: Ci-Test-${{ github.run_id }}-Pw!
+          DB_ENCRYPT: 'true'
+          DB_TRUST_SERVER_CERT: 'true'
+          TEST_DB_NAME: LeadsAttendance_ci_test
+        run: |
+          # JWT secrets only for this test run; production keeps its own in the server's .env
+          export JWT_ACCESS_SECRET="$(openssl rand -base64 48)"
+          export JWT_REFRESH_SECRET="$(openssl rand -base64 48)"
+          npm test
 
       # 7. Production build
       - name: Build
