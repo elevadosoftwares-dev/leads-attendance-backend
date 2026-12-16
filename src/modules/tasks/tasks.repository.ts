@@ -1,12 +1,15 @@
 import { bindIntList, createRequest, dateParam, sql, type Queryable } from '../../db/pool';
+import { officeClause } from '../offices/office-scope';
 import type { Priority, TaskStatus } from './tasks.types';
 
+/**
+ * A task as one row. From `findTaskById` / admin lists, Status, DueUtc and CompletedUtc are the task's roll-up;
+ * from the per-assignee queries (`listTasksForAssigneeOnDate`, `findAssignment`) they are that person's part.
+ */
 export interface TaskRow {
   TaskId: number;
   Title: string;
   Description: string;
-  AssigneeId: number;
-  AssigneeName: string;
   CreatedBy: number;
   CreatedByName: string;
   Priority: Priority;
@@ -15,6 +18,18 @@ export interface TaskRow {
   DueWorkDate: Date;
   CompletedUtc: Date | null;
   AttachmentCount: number;
+  TeamId: number | null;
+  TeamName: string | null;
+}
+
+export interface AssigneeRow {
+  TaskId: number;
+  UserId: number;
+  Name: string;
+  Status: TaskStatus;
+  DueUtc: Date;
+  DueWorkDate: Date;
+  CompletedUtc: Date | null;
 }
 
 export interface AttachmentRow {
@@ -28,28 +43,46 @@ export interface AttachmentRow {
   UploadedUtc: Date;
 }
 
+const COMMON_COLUMNS = `t.TaskId, t.Title, t.Description, t.CreatedBy, c.Name AS CreatedByName, t.Priority,
+         t.TeamId, tm.Name AS TeamName,
+         (SELECT COUNT(*) FROM dbo.TaskAttachments x WHERE x.TaskId = t.TaskId) AS AttachmentCount`;
+
+/** The task with its roll-up status and original due date. */
 const TASK_SELECT = `
-  SELECT t.TaskId, t.Title, t.Description, t.AssigneeId, a.Name AS AssigneeName,
-         t.CreatedBy, c.Name AS CreatedByName, t.Priority, t.Status, t.DueUtc, t.DueWorkDate, t.CompletedUtc,
-         (SELECT COUNT(*) FROM dbo.TaskAttachments ta WHERE ta.TaskId = t.TaskId) AS AttachmentCount
+  SELECT ${COMMON_COLUMNS}, t.Status, t.DueUtc, t.DueWorkDate, t.CompletedUtc
     FROM dbo.Tasks t
-    JOIN dbo.Users a ON a.UserId = t.AssigneeId
-    JOIN dbo.Users c ON c.UserId = t.CreatedBy`;
+    JOIN dbo.Users c ON c.UserId = t.CreatedBy
+    LEFT JOIN dbo.Teams tm ON tm.TeamId = t.TeamId`;
+
+/** The task as one assignee sees it: their own status and due date. */
+const ASSIGNMENT_SELECT = `
+  SELECT ${COMMON_COLUMNS}, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+    FROM dbo.TaskAssignees ta
+    JOIN dbo.Tasks t ON t.TaskId = ta.TaskId
+    JOIN dbo.Users c ON c.UserId = t.CreatedBy
+    LEFT JOIN dbo.Teams tm ON tm.TeamId = t.TeamId`;
 
 /** IN_PROGRESS first, then TODO / CARRIED_OVER by due time, then COMPLETED. */
 const DAY_ORDER = `
-  ORDER BY CASE t.Status WHEN N'IN_PROGRESS' THEN 0 WHEN N'COMPLETED' THEN 2 ELSE 1 END, t.DueUtc, t.TaskId`;
+  ORDER BY CASE ta.Status WHEN N'IN_PROGRESS' THEN 0 WHEN N'COMPLETED' THEN 2 ELSE 1 END, ta.DueUtc, t.TaskId`;
+
+/** "Some assignee of task t has a home office in the list" (null list = no filter). */
+function assigneeOfficeClause(request: sql.Request, officeIds: number[] | null): string {
+  if (officeIds === null) return '1 = 1';
+  return `EXISTS (SELECT 1 FROM dbo.TaskAssignees sa JOIN dbo.Users su ON su.UserId = sa.UserId
+                   WHERE sa.TaskId = t.TaskId AND ${officeClause(request, 'su.OfficeId', officeIds)})`;
+}
 
 export async function listTasksForAssigneeOnDate(
-  assigneeId: number,
+  userId: number,
   workDate: string,
   db?: Queryable,
 ): Promise<TaskRow[]> {
   const request = await createRequest(db);
   const result = await request
-    .input('assigneeId', sql.Int, assigneeId)
+    .input('userId', sql.Int, userId)
     .input('date', sql.Date, dateParam(workDate))
-    .query<TaskRow>(`${TASK_SELECT} WHERE t.AssigneeId = @assigneeId AND t.DueWorkDate = @date ${DAY_ORDER}`);
+    .query<TaskRow>(`${ASSIGNMENT_SELECT} WHERE ta.UserId = @userId AND ta.DueWorkDate = @date ${DAY_ORDER}`);
   return result.recordset;
 }
 
@@ -61,63 +94,117 @@ export async function findTaskById(taskId: number, db?: Queryable): Promise<Task
   return result.recordset[0] ?? null;
 }
 
-/** Locks the given tasks (UPDLOCK) for the rest of the transaction. */
-export async function lockTasksByIds(
+/** The task as `userId` sees it, or null when they are not an assignee. */
+export async function findAssignment(
+  taskId: number,
+  userId: number,
+  db?: Queryable,
+): Promise<TaskRow | null> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
+    .query<TaskRow>(`${ASSIGNMENT_SELECT} WHERE ta.TaskId = @taskId AND ta.UserId = @userId`);
+  return result.recordset[0] ?? null;
+}
+
+/** Assignees per task, alphabetically. */
+export async function listAssignees(taskIds: number[], db?: Queryable): Promise<Map<number, AssigneeRow[]>> {
+  const map = new Map<number, AssigneeRow[]>();
+  if (taskIds.length === 0) return map;
+  const request = await createRequest(db);
+  const list = bindIntList(request, 'task', [...new Set(taskIds)]);
+  const result = await request.query<AssigneeRow>(
+    `SELECT ta.TaskId, ta.UserId, u.Name, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+       FROM dbo.TaskAssignees ta JOIN dbo.Users u ON u.UserId = ta.UserId
+      WHERE ta.TaskId IN (${list})
+      ORDER BY u.Name, u.UserId`,
+  );
+  for (const row of result.recordset) {
+    const rows = map.get(row.TaskId) ?? [];
+    rows.push(row);
+    map.set(row.TaskId, rows);
+  }
+  return map;
+}
+
+/** Locks every assignment of the given tasks (UPDLOCK) for the rest of the transaction. */
+export async function lockAssignmentsByIds(
   taskIds: number[],
   db: Queryable,
-): Promise<Pick<TaskRow, 'TaskId' | 'AssigneeId' | 'Status' | 'DueUtc' | 'DueWorkDate'>[]> {
+): Promise<Pick<AssigneeRow, 'TaskId' | 'UserId' | 'Status' | 'DueUtc' | 'DueWorkDate'>[]> {
   if (taskIds.length === 0) return [];
   const request = await createRequest(db);
   const list = bindIntList(request, 'id', taskIds);
   const result = await request.query<
-    Pick<TaskRow, 'TaskId' | 'AssigneeId' | 'Status' | 'DueUtc' | 'DueWorkDate'>
+    Pick<AssigneeRow, 'TaskId' | 'UserId' | 'Status' | 'DueUtc' | 'DueWorkDate'>
   >(
-    `SELECT TaskId, AssigneeId, Status, DueUtc, DueWorkDate
-       FROM dbo.Tasks WITH (UPDLOCK, ROWLOCK)
+    `SELECT TaskId, UserId, Status, DueUtc, DueWorkDate
+       FROM dbo.TaskAssignees WITH (UPDLOCK, ROWLOCK)
       WHERE TaskId IN (${list})`,
   );
   return result.recordset;
 }
 
-export async function updateTaskStatus(
-  taskId: number,
-  status: TaskStatus,
-  completedUtc: Date | null,
-  db?: Queryable,
-): Promise<void> {
+/**
+ * Recomputes the task's roll-up from its assignees: COMPLETED when all have finished (at the last finish),
+ * IN_PROGRESS once anyone has started or finished, CARRIED_OVER when someone's part moved, otherwise TODO.
+ * The task's due date becomes the latest of its assignees' due dates.
+ */
+export async function refreshRollup(taskId: number, db?: Queryable): Promise<void> {
   const request = await createRequest(db);
-  await request
-    .input('taskId', sql.Int, taskId)
-    .input('status', sql.NVarChar(20), status)
-    .input('completedUtc', sql.DateTime2(0), completedUtc)
-    .query(
-      `UPDATE dbo.Tasks SET Status = @status, CompletedUtc = @completedUtc, UpdatedUtc = SYSUTCDATETIME()
-       WHERE TaskId = @taskId`,
-    );
+  await request.input('taskId', sql.Int, taskId).query(
+    `WITH s AS (
+       SELECT COUNT(*) AS Total,
+              SUM(CASE WHEN Status = N'COMPLETED' THEN 1 ELSE 0 END) AS Done,
+              SUM(CASE WHEN Status = N'IN_PROGRESS' THEN 1 ELSE 0 END) AS Started,
+              SUM(CASE WHEN Status = N'CARRIED_OVER' THEN 1 ELSE 0 END) AS Carried,
+              MAX(CompletedUtc) AS LastDone,
+              MAX(DueUtc) AS LastDueUtc,
+              MAX(DueWorkDate) AS LastDueWorkDate
+         FROM dbo.TaskAssignees WHERE TaskId = @taskId)
+     UPDATE t
+        SET Status = CASE WHEN s.Total > 0 AND s.Done = s.Total THEN N'COMPLETED'
+                          WHEN s.Started > 0 OR s.Done > 0 THEN N'IN_PROGRESS'
+                          WHEN s.Carried > 0 THEN N'CARRIED_OVER'
+                          ELSE N'TODO' END,
+            CompletedUtc = CASE WHEN s.Total > 0 AND s.Done = s.Total THEN s.LastDone ELSE NULL END,
+            -- The task is due when its last part is (a carry-over moves it on).
+            DueUtc = COALESCE(s.LastDueUtc, t.DueUtc),
+            DueWorkDate = COALESCE(s.LastDueWorkDate, t.DueWorkDate),
+            UpdatedUtc = SYSUTCDATETIME()
+       FROM dbo.Tasks t CROSS JOIN s
+      WHERE t.TaskId = @taskId`,
+  );
 }
 
-/** Conditional status change; returns false if the task was no longer in `fromStatus` (concurrent update). */
-export async function transitionTaskStatus(
+/** Conditional change of one assignee's status; false if it was no longer `fromStatus` (concurrent update). */
+export async function transitionAssignment(
   taskId: number,
+  userId: number,
   fromStatus: TaskStatus,
   toStatus: TaskStatus,
   completedUtc: Date | null,
+  db?: Queryable,
 ): Promise<boolean> {
-  const request = await createRequest();
+  const request = await createRequest(db);
   const result = await request
     .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
     .input('from', sql.NVarChar(20), fromStatus)
     .input('to', sql.NVarChar(20), toStatus)
     .input('completedUtc', sql.DateTime2(0), completedUtc)
     .query(
-      `UPDATE dbo.Tasks SET Status = @to, CompletedUtc = @completedUtc, UpdatedUtc = SYSUTCDATETIME()
-       WHERE TaskId = @taskId AND Status = @from`,
+      `UPDATE dbo.TaskAssignees SET Status = @to, CompletedUtc = @completedUtc, UpdatedUtc = SYSUTCDATETIME()
+       WHERE TaskId = @taskId AND UserId = @userId AND Status = @from`,
     );
   return result.rowsAffected[0] === 1;
 }
 
+/** Moves one assignee's part to a later date. */
 export async function carryOverTask(
   taskId: number,
+  userId: number,
   dueUtc: Date,
   dueWorkDate: string,
   db: Queryable,
@@ -125,47 +212,96 @@ export async function carryOverTask(
   const request = await createRequest(db);
   await request
     .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
     .input('dueUtc', sql.DateTime2(0), dueUtc)
     .input('dueWorkDate', sql.Date, dateParam(dueWorkDate))
     .query(
-      `UPDATE dbo.Tasks
+      `UPDATE dbo.TaskAssignees
           SET Status = N'CARRIED_OVER', DueUtc = @dueUtc, DueWorkDate = @dueWorkDate, UpdatedUtc = SYSUTCDATETIME()
-        WHERE TaskId = @taskId`,
+        WHERE TaskId = @taskId AND UserId = @userId`,
     );
+  await refreshRollup(taskId, db);
 }
 
 export interface NewTask {
   title: string;
   description: string;
-  assigneeId: number;
   createdBy: number;
   priority: Priority;
   dueUtc: Date;
   dueWorkDate: string;
+  teamId: number | null;
 }
 
-export async function insertTask(task: NewTask): Promise<number> {
-  const request = await createRequest();
+export async function insertTask(task: NewTask, assigneeIds: number[], db: Queryable): Promise<number> {
+  const request = await createRequest(db);
   const result = await request
     .input('title', sql.NVarChar(200), task.title)
     .input('description', sql.NVarChar(4000), task.description)
-    .input('assigneeId', sql.Int, task.assigneeId)
     .input('createdBy', sql.Int, task.createdBy)
     .input('priority', sql.NVarChar(10), task.priority)
     .input('dueUtc', sql.DateTime2(0), task.dueUtc)
     .input('dueWorkDate', sql.Date, dateParam(task.dueWorkDate))
+    .input('teamId', sql.Int, task.teamId)
     .query<{ TaskId: number }>(
-      `INSERT INTO dbo.Tasks (Title, Description, AssigneeId, CreatedBy, Priority, DueUtc, DueWorkDate)
+      `INSERT INTO dbo.Tasks (Title, Description, CreatedBy, Priority, DueUtc, DueWorkDate, TeamId)
        OUTPUT INSERTED.TaskId
-       VALUES (@title, @description, @assigneeId, @createdBy, @priority, @dueUtc, @dueWorkDate)`,
+       VALUES (@title, @description, @createdBy, @priority, @dueUtc, @dueWorkDate, @teamId)`,
     );
-  return result.recordset[0]!.TaskId;
+  const taskId = result.recordset[0]!.TaskId;
+  await addAssignees(taskId, assigneeIds, task.dueUtc, task.dueWorkDate, db);
+  return taskId;
+}
+
+async function addAssignees(
+  taskId: number,
+  userIds: number[],
+  dueUtc: Date,
+  dueWorkDate: string,
+  db: Queryable,
+): Promise<void> {
+  for (const userId of userIds) {
+    const request = await createRequest(db);
+    await request
+      .input('taskId', sql.Int, taskId)
+      .input('userId', sql.Int, userId)
+      .input('dueUtc', sql.DateTime2(0), dueUtc)
+      .input('dueWorkDate', sql.Date, dateParam(dueWorkDate))
+      .query(
+        `INSERT INTO dbo.TaskAssignees (TaskId, UserId, DueUtc, DueWorkDate)
+         VALUES (@taskId, @userId, @dueUtc, @dueWorkDate)`,
+      );
+  }
+}
+
+/**
+ * Makes the task's assignees exactly `userIds`: removed people lose their part, new people start at TODO on the
+ * task's due date. Returns who was added.
+ */
+export async function setAssignees(taskId: number, userIds: number[], db: Queryable): Promise<number[]> {
+  const current = (await lockAssignmentsByIds([taskId], db)).map((a) => a.UserId);
+  const removed = current.filter((id) => !userIds.includes(id));
+  const added = userIds.filter((id) => !current.includes(id));
+  if (removed.length > 0) {
+    const request = await createRequest(db);
+    const list = bindIntList(request, 'user', removed);
+    await request
+      .input('taskId', sql.Int, taskId)
+      .query(`DELETE FROM dbo.TaskAssignees WHERE TaskId = @taskId AND UserId IN (${list})`);
+  }
+  if (added.length > 0) {
+    const task = await findTaskById(taskId, db);
+    const dueWorkDate = task!.DueWorkDate.toISOString().slice(0, 10);
+    await addAssignees(taskId, added, task!.DueUtc, dueWorkDate, db);
+  }
+  await refreshRollup(taskId, db);
+  return added;
 }
 
 export type TaskUpdate = Partial<Omit<NewTask, 'createdBy'>>;
 
-export async function updateTask(taskId: number, changes: TaskUpdate): Promise<void> {
-  const request = await createRequest();
+export async function updateTask(taskId: number, changes: TaskUpdate, db: Queryable): Promise<void> {
+  const request = await createRequest(db);
   const sets: string[] = [];
   const set = (column: string, param: string, type: sql.ISqlType | (() => sql.ISqlType), value: unknown) => {
     request.input(param, type, value);
@@ -174,32 +310,58 @@ export async function updateTask(taskId: number, changes: TaskUpdate): Promise<v
   if (changes.title !== undefined) set('Title', 'title', sql.NVarChar(200), changes.title);
   if (changes.description !== undefined)
     set('Description', 'description', sql.NVarChar(4000), changes.description);
-  if (changes.assigneeId !== undefined) set('AssigneeId', 'assigneeId', sql.Int, changes.assigneeId);
   if (changes.priority !== undefined) set('Priority', 'priority', sql.NVarChar(10), changes.priority);
   if (changes.dueUtc !== undefined) set('DueUtc', 'dueUtc', sql.DateTime2(0), changes.dueUtc);
   if (changes.dueWorkDate !== undefined)
     set('DueWorkDate', 'dueWorkDate', sql.Date, dateParam(changes.dueWorkDate));
+  if (changes.teamId !== undefined) set('TeamId', 'teamId', sql.Int, changes.teamId);
   if (sets.length === 0) return;
   request.input('taskId', sql.Int, taskId);
   await request.query(
     `UPDATE dbo.Tasks SET ${sets.join(', ')}, UpdatedUtc = SYSUTCDATETIME() WHERE TaskId = @taskId`,
   );
+  // A new due date applies to everyone who has not finished yet.
+  if (changes.dueUtc !== undefined && changes.dueWorkDate !== undefined) {
+    const due = await createRequest(db);
+    await due
+      .input('taskId', sql.Int, taskId)
+      .input('dueUtc', sql.DateTime2(0), changes.dueUtc)
+      .input('dueWorkDate', sql.Date, dateParam(changes.dueWorkDate))
+      .query(
+        `UPDATE dbo.TaskAssignees SET DueUtc = @dueUtc, DueWorkDate = @dueWorkDate, UpdatedUtc = SYSUTCDATETIME()
+         WHERE TaskId = @taskId AND Status <> N'COMPLETED'`,
+      );
+  }
 }
 
-/** Deletes a task and its attachment rows; returns the stored paths of the removed files. */
+/** Deletes a task, its assignments and attachment rows; returns the stored paths of the removed files. */
 export async function deleteTask(taskId: number, db: Queryable): Promise<string[]> {
   const request = await createRequest(db);
   const result = await request.input('taskId', sql.Int, taskId).query<{ StoredPath: string }>(
     `DELETE FROM dbo.TaskAttachments OUTPUT DELETED.StoredPath WHERE TaskId = @taskId;
+     DELETE FROM dbo.TaskAssignees WHERE TaskId = @taskId;
      DELETE FROM dbo.Tasks WHERE TaskId = @taskId;`,
   );
   return result.recordset.map((r) => r.StoredPath);
 }
 
+/** True when some assignee of the task has a home office in `officeIds` (null = any office). */
+export async function taskInOffices(taskId: number, officeIds: number[] | null): Promise<boolean> {
+  if (officeIds === null) return true;
+  const request = await createRequest();
+  const clause = assigneeOfficeClause(request, officeIds);
+  const result = await request
+    .input('taskId', sql.Int, taskId)
+    .query<{ n: number }>(`SELECT COUNT(*) AS n FROM dbo.Tasks t WHERE t.TaskId = @taskId AND ${clause}`);
+  return result.recordset[0]!.n > 0;
+}
+
 export interface AdminTaskFilter {
   status?: TaskStatus;
   assigneeId?: number;
+  teamId?: number;
   date?: string;
+  officeIds: number[] | null;
 }
 
 export async function listTasksForAdmin(
@@ -208,15 +370,20 @@ export async function listTasksForAdmin(
   pageSize: number,
 ): Promise<{ rows: TaskRow[]; total: number }> {
   const request = await createRequest();
+  const offices = assigneeOfficeClause(request, filter.officeIds);
   request
     .input('status', sql.NVarChar(20), filter.status ?? null)
     .input('assigneeId', sql.Int, filter.assigneeId ?? null)
+    .input('teamId', sql.Int, filter.teamId ?? null)
     .input('date', sql.Date, filter.date ? dateParam(filter.date) : null)
     .input('offset', sql.Int, (page - 1) * pageSize)
     .input('pageSize', sql.Int, pageSize);
   const where = `WHERE (@status IS NULL OR t.Status = @status)
-                   AND (@assigneeId IS NULL OR t.AssigneeId = @assigneeId)
-                   AND (@date IS NULL OR t.DueWorkDate = @date)`;
+                   AND (@assigneeId IS NULL OR EXISTS (
+                         SELECT 1 FROM dbo.TaskAssignees fa WHERE fa.TaskId = t.TaskId AND fa.UserId = @assigneeId))
+                   AND (@teamId IS NULL OR t.TeamId = @teamId)
+                   AND (@date IS NULL OR t.DueWorkDate = @date)
+                   AND ${offices}`;
   const result = await request.query(
     `SELECT COUNT(*) AS Total FROM dbo.Tasks t ${where};
      ${TASK_SELECT} ${where}
@@ -227,48 +394,50 @@ export async function listTasksForAdmin(
   return { total: recordsets[0][0].Total, rows: recordsets[1] };
 }
 
-export async function taskStats(): Promise<{ pending: number; completed: number }> {
+export async function taskStats(officeIds: number[] | null): Promise<{ pending: number; completed: number }> {
   const request = await createRequest();
+  const offices = assigneeOfficeClause(request, officeIds);
   const result = await request.query<{ pending: number; completed: number }>(
-    `SELECT ISNULL(SUM(CASE WHEN Status <> N'COMPLETED' THEN 1 ELSE 0 END), 0) AS pending,
-            ISNULL(SUM(CASE WHEN Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
-       FROM dbo.Tasks`,
+    `SELECT ISNULL(SUM(CASE WHEN t.Status <> N'COMPLETED' THEN 1 ELSE 0 END), 0) AS pending,
+            ISNULL(SUM(CASE WHEN t.Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
+       FROM dbo.Tasks t WHERE ${offices}`,
   );
   return result.recordset[0]!;
 }
 
-/** Completed / total tasks due on a work date, optionally for one assignee. */
+/** Completed / total assignments due on a work date: for one person, or for people based in the given offices. */
 export async function taskCountsOnDate(
   workDate: string,
-  assigneeId?: number,
+  opts: { userId?: number; officeIds?: number[] | null } = {},
 ): Promise<{ total: number; completed: number }> {
   const request = await createRequest();
+  const offices = officeClause(request, 'u.OfficeId', opts.officeIds ?? null);
   const result = await request
     .input('date', sql.Date, dateParam(workDate))
-    .input('assigneeId', sql.Int, assigneeId ?? null)
+    .input('userId', sql.Int, opts.userId ?? null)
     .query<{ total: number; completed: number }>(
-      `SELECT COUNT(*) AS total, ISNULL(SUM(CASE WHEN Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
-         FROM dbo.Tasks
-        WHERE DueWorkDate = @date AND (@assigneeId IS NULL OR AssigneeId = @assigneeId)`,
+      `SELECT COUNT(*) AS total, ISNULL(SUM(CASE WHEN ta.Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
+         FROM dbo.TaskAssignees ta JOIN dbo.Users u ON u.UserId = ta.UserId
+        WHERE ta.DueWorkDate = @date AND (@userId IS NULL OR ta.UserId = @userId) AND ${offices}`,
     );
   return result.recordset[0]!;
 }
 
-/** Completed / total tasks due in a date range for one assignee. */
+/** Completed / total assignments due in a date range for one person. */
 export async function taskCountsInRange(
-  assigneeId: number,
+  userId: number,
   from: string,
   to: string,
 ): Promise<{ total: number; completed: number }> {
   const request = await createRequest();
   const result = await request
-    .input('assigneeId', sql.Int, assigneeId)
+    .input('userId', sql.Int, userId)
     .input('from', sql.Date, dateParam(from))
     .input('to', sql.Date, dateParam(to))
     .query<{ total: number; completed: number }>(
       `SELECT COUNT(*) AS total, ISNULL(SUM(CASE WHEN Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
-         FROM dbo.Tasks
-        WHERE AssigneeId = @assigneeId AND DueWorkDate BETWEEN @from AND @to`,
+         FROM dbo.TaskAssignees
+        WHERE UserId = @userId AND DueWorkDate BETWEEN @from AND @to`,
     );
   return result.recordset[0]!;
 }
@@ -301,17 +470,23 @@ export async function insertAttachment(a: Omit<AttachmentRow, 'AttachmentId'>): 
   return result.recordset[0]!;
 }
 
-export async function findAttachmentWithOwner(
+/** The attachment, and whether `userId` is one of its task's assignees. */
+export async function findAttachmentFor(
   attachmentId: number,
-): Promise<(AttachmentRow & { AssigneeId: number }) | null> {
+  userId: number,
+): Promise<(AttachmentRow & { IsAssignee: boolean }) | null> {
   const request = await createRequest();
   const result = await request
     .input('id', sql.Int, attachmentId)
-    .query<AttachmentRow & { AssigneeId: number }>(
+    .input('userId', sql.Int, userId)
+    .query<AttachmentRow & { IsAssignee: boolean }>(
       `SELECT ta.AttachmentId, ta.TaskId, ta.FileName, ta.StoredPath, ta.MimeType, ta.SizeBytes, ta.UploadedBy,
-            ta.UploadedUtc, t.AssigneeId
-       FROM dbo.TaskAttachments ta JOIN dbo.Tasks t ON t.TaskId = ta.TaskId
-      WHERE ta.AttachmentId = @id`,
+              ta.UploadedUtc,
+              CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.TaskAssignees a
+                                      WHERE a.TaskId = ta.TaskId AND a.UserId = @userId) THEN 1 ELSE 0 END AS BIT)
+                AS IsAssignee
+         FROM dbo.TaskAttachments ta
+        WHERE ta.AttachmentId = @id`,
     );
   return result.recordset[0] ?? null;
 }

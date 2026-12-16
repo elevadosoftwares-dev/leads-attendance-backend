@@ -82,6 +82,18 @@ describe('GET /tasks/:id', () => {
       attachmentCount: 0,
       description: 'Test task',
       assignee: { id: mark.id, name: 'Mark Tan', initials: 'MT' },
+      assignees: [
+        {
+          id: mark.id,
+          name: 'Mark Tan',
+          initials: 'MT',
+          status: 'TODO',
+          dueUtc: combineWorkDateAndTime(today, '11:00').toISOString().replace('.000Z', 'Z'),
+          completedUtc: null,
+        },
+      ],
+      team: null,
+      progress: { completed: 0, total: 1 },
       createdBy: { id: admin.id, name: 'Admin' },
       completedUtc: null,
       attachments: [],
@@ -320,6 +332,9 @@ describe('admin tasks', () => {
       dueUtc: expect.any(String),
       attachmentCount: 0,
       assignee: { id: expect.any(Number), name: expect.any(String), initials: expect.any(String) },
+      assignees: [expect.objectContaining({ id: expect.any(Number), status: expect.any(String) })],
+      team: null,
+      progress: { completed: expect.any(Number), total: 1 },
     });
 
     const johns = await request(app).get(`/api/v1/admin/tasks?assigneeId=${john.id}`).set(auth(admin));

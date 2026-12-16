@@ -13,6 +13,7 @@ export interface UserDto {
   shiftStart: string;
   shiftEnd: string;
   officeId: number;
+  officeName: string;
   /** The company timezone (IANA name) that the app shows times in. */
   timezone: string;
 }
@@ -33,6 +34,7 @@ export function toUserDto(row: UserRow): UserDto {
     shiftStart: fromTimeColumn(row.ShiftStart),
     shiftEnd: fromTimeColumn(row.ShiftEnd),
     officeId: row.OfficeId,
+    officeName: row.OfficeName,
     timezone: companyTimezone(),
   };
 }
@@ -52,9 +54,18 @@ export interface AdminUserDto {
   shiftStart: string;
   shiftEnd: string;
   createdUtc: string;
+  /** Home office. */
+  office: { id: number; name: string };
+  /**
+   * Other offices: for an employee, where they may also clock in; for an admin, other offices they manage.
+   */
+  linkedOffices: { id: number; name: string }[];
 }
 
-export function toAdminUserDto(row: UserRow): AdminUserDto {
+export function toAdminUserDto(
+  row: UserRow,
+  linkedOffices: { id: number; name: string }[] = [],
+): AdminUserDto {
   return {
     id: row.UserId,
     name: row.Name,
@@ -65,5 +76,7 @@ export function toAdminUserDto(row: UserRow): AdminUserDto {
     shiftStart: fromTimeColumn(row.ShiftStart),
     shiftEnd: fromTimeColumn(row.ShiftEnd),
     createdUtc: isoUtc(row.CreatedUtc),
+    office: { id: row.OfficeId, name: row.OfficeName },
+    linkedOffices,
   };
 }

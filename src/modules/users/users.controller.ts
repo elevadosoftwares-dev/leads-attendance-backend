@@ -9,8 +9,8 @@ import * as usersService from './users.service';
 type IdParams = { id: number };
 
 export async function list(req: Request, res: Response) {
-  const { status, role } = parsedQuery<{ status: UserStatus; role?: Role }>(req);
-  ok(res, await usersService.listUsers(status, role));
+  const query = parsedQuery<{ status: UserStatus; role?: Role; officeId?: number }>(req);
+  ok(res, await usersService.listUsers(currentUser(req), query));
 }
 
 export async function create(req: Request, res: Response) {
@@ -26,7 +26,7 @@ export async function approve(req: Request, res: Response) {
 }
 
 export async function reject(req: Request, res: Response) {
-  await usersService.rejectUser(parsedParams<IdParams>(req).id);
+  await usersService.rejectUser(currentUser(req), parsedParams<IdParams>(req).id);
   ok(res, {});
 }
 

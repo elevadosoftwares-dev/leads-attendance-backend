@@ -52,23 +52,22 @@ export async function downloadFile(req: Request, res: Response) {
 // ---------- Admin ----------
 
 export async function adminCreate(req: Request, res: Response) {
-  ok(res, await tasksService.createTask(currentUser(req).id, req.body), 201);
+  ok(res, await tasksService.createTask(currentUser(req), req.body), 201);
 }
 
 export async function adminList(req: Request, res: Response) {
-  const { page, pageSize, ...filter } = parsedQuery<AdminListQuery>(req);
-  ok(res, await tasksService.listForAdmin(filter, page, pageSize));
+  ok(res, await tasksService.listForAdmin(currentUser(req), parsedQuery<AdminListQuery>(req)));
 }
 
-export async function adminStats(_req: Request, res: Response) {
-  ok(res, await tasksService.stats());
+export async function adminStats(req: Request, res: Response) {
+  ok(res, await tasksService.stats(currentUser(req), parsedQuery<{ officeId?: number }>(req).officeId));
 }
 
 export async function adminUpdate(req: Request, res: Response) {
-  ok(res, await tasksService.updateTask(parsedParams<IdParams>(req).id, req.body));
+  ok(res, await tasksService.updateTask(currentUser(req), parsedParams<IdParams>(req).id, req.body));
 }
 
 export async function adminDelete(req: Request, res: Response) {
-  await tasksService.deleteTask(parsedParams<IdParams>(req).id);
+  await tasksService.deleteTask(currentUser(req), parsedParams<IdParams>(req).id);
   ok(res, {});
 }

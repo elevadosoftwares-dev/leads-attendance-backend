@@ -6,6 +6,7 @@ import { env } from '../config/env';
 import type { Role } from '../modules/auth/auth.types';
 import * as devicesRepo from '../modules/devices/devices.repository';
 import type { DeviceToken } from '../modules/devices/devices.repository';
+import * as notificationsRepo from '../modules/notifications/notifications.repository';
 import { logger } from '../utils/logger';
 
 export interface PushMessage {
@@ -116,21 +117,55 @@ function fireAndForget(label: string, work: () => Promise<void>): Promise<void> 
   });
 }
 
+function inboxMessage(message: PushMessage): notificationsRepo.NewNotification {
+  return {
+    title: message.title,
+    body: message.body,
+    type: message.data?.type ?? null,
+    data: message.data ? JSON.stringify(message.data) : null,
+  };
+}
+
+/** Stores the inbox copy; a failure is logged and never stops the push itself. */
+async function storeInbox(label: string, work: () => Promise<number>): Promise<void> {
+  try {
+    await work();
+  } catch (err) {
+    logger.error({ err }, `Could not store notification: ${label}`);
+  }
+}
+
 /**
  * Push notifications are fire-and-forget: these never reject, so callers can `void` them without
  * risking the request. The returned promise exists for tests and jobs that want to await delivery.
+ *
+ * Each one is also kept in the recipients' in-app inbox (dbo.Notifications) unless `inbox: false`.
  */
 export const pushService = {
-  notifyUsers(userIds: number[], message: PushMessage): Promise<void> {
-    return fireAndForget(message.title, async () =>
-      sendToDevices(await devicesRepo.listTokensForUsers(userIds), message),
-    );
+  notifyUsers(userIds: number[], message: PushMessage, opts: { inbox?: boolean } = {}): Promise<void> {
+    return fireAndForget(message.title, async () => {
+      if (opts.inbox !== false) {
+        await storeInbox(message.title, () =>
+          notificationsRepo.insertForUsers(userIds, inboxMessage(message)),
+        );
+      }
+      await sendToDevices(await devicesRepo.listTokensForUsers(userIds), message);
+    });
   },
 
   /** Every active user, or only those with one of `roles`. */
-  notifyAllActive(message: PushMessage, roles?: readonly Role[]): Promise<void> {
-    return fireAndForget(message.title, async () =>
-      sendToDevices(await devicesRepo.listTokensForActiveUsers(roles), message),
-    );
+  notifyAllActive(
+    message: PushMessage,
+    roles?: readonly Role[],
+    opts: { inbox?: boolean } = {},
+  ): Promise<void> {
+    return fireAndForget(message.title, async () => {
+      if (opts.inbox !== false) {
+        await storeInbox(message.title, () =>
+          notificationsRepo.insertForActiveUsers(inboxMessage(message), roles),
+        );
+      }
+      await sendToDevices(await devicesRepo.listTokensForActiveUsers(roles), message);
+    });
   },
 };

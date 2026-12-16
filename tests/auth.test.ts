@@ -43,6 +43,7 @@ describe('POST /auth/login', () => {
         shiftStart: '09:00',
         shiftEnd: '18:00',
         officeId,
+        officeName: 'LEADS Office Geofence',
         timezone: 'Asia/Singapore',
       },
     });

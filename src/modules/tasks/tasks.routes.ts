@@ -8,6 +8,7 @@ import {
   adminListQuery,
   createTaskBody,
   listTasksQuery,
+  statsQuery,
   updateStatusBody,
   updateTaskBody,
 } from './tasks.schemas';
@@ -53,7 +54,7 @@ export const adminTasksRouter = Router();
 
 adminTasksRouter.post('/', validate({ body: createTaskBody }), asyncHandler(controller.adminCreate));
 adminTasksRouter.get('/', validate({ query: adminListQuery }), asyncHandler(controller.adminList));
-adminTasksRouter.get('/stats', asyncHandler(controller.adminStats));
+adminTasksRouter.get('/stats', validate({ query: statsQuery }), asyncHandler(controller.adminStats));
 adminTasksRouter.patch(
   '/:id',
   validate({ params: idParam, body: updateTaskBody }),

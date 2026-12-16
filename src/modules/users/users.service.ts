@@ -4,9 +4,11 @@ import { realtime } from '../../services/realtime.service';
 import { AppError } from '../../utils/AppError';
 import { assertShiftOrder } from '../../utils/shift';
 import * as authRepo from '../auth/auth.repository';
-import { BCRYPT_COST, emailTaken, requireDefaultOffice } from '../auth/auth.service';
+import { BCRYPT_COST, emailTaken, requireActiveOffice } from '../auth/auth.service';
 import type { AuthUser, Role } from '../auth/auth.types';
 import * as devicesRepo from '../devices/devices.repository';
+import { assertUserInScope, inScope, officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
+import * as officesRepo from '../offices/offices.repository';
 import { toAdminUserDto, type AdminUserDto } from './users.mapper';
 import * as usersRepo from './users.repository';
 import type { UserRow, UserStatus } from './users.repository';
@@ -54,15 +56,41 @@ function assertCanManage(actor: AuthUser, target: UserRow): void {
   if (target.Role === 'ADMIN') requireSuperAdmin(actor, 'manage admin accounts');
 }
 
+/** The office (home or linked) must be active and one the actor manages. */
+async function requireOfficeInScope(actor: AuthUser, officeId: number, field: string): Promise<void> {
+  await requireActiveOffice(officeId, field);
+  if (!inScope(await scopeOf(actor), officeId)) throw outsideScope();
+}
+
+async function checkLinkedOffices(
+  actor: AuthUser,
+  ids: number[] | undefined,
+  homeId: number,
+): Promise<number[] | undefined> {
+  if (ids === undefined) return undefined;
+  const unique = [...new Set(ids)].filter((id) => id !== homeId);
+  for (const id of unique) await requireOfficeInScope(actor, id, 'linkedOfficeIds');
+  return unique;
+}
+
 /** ACTIVE feeds the assignee dropdown; PENDING and INACTIVE feed the approval and removed-users screens. */
-export async function listUsers(status: UserStatus, role?: Role): Promise<AdminUserDto[]> {
-  return (await usersRepo.listUsersByStatus(status, role)).map(toAdminUserDto);
+export async function listUsers(
+  actor: AuthUser,
+  query: { status: UserStatus; role?: Role; officeId?: number },
+): Promise<AdminUserDto[]> {
+  const officeIds = officeFilter(await scopeOf(actor), query.officeId);
+  const rows = await usersRepo.listUsersByStatus(query.status, { role: query.role, officeIds });
+  const linked = await officesRepo.listLinkedOffices(rows.map((r) => r.UserId));
+  return rows.map((r) => toAdminUserDto(r, linked.get(r.UserId) ?? []));
 }
 
 export async function createUser(actor: AuthUser, input: CreateUserInput): Promise<AdminUserDto> {
   if (input.role === 'ADMIN') requireSuperAdmin(actor, 'create admins');
   requireSuperAdminForShift(actor, input);
-  const office = await requireDefaultOffice();
+  const homeId = input.officeId ?? (await officesRepo.findOfficeForUser(actor.id))?.OfficeId;
+  const office = await requireActiveOffice(homeId);
+  await requireOfficeInScope(actor, office.OfficeId, 'officeId');
+  const linked = await checkLinkedOffices(actor, input.linkedOfficeIds, office.OfficeId);
   const shiftStart = input.shiftStart ?? fromTimeColumn(office.DefaultShiftStart);
   const shiftEnd = input.shiftEnd ?? fromTimeColumn(office.DefaultShiftEnd);
   assertShiftOrder(shiftStart, shiftEnd, 'shiftEnd');
@@ -70,15 +98,22 @@ export async function createUser(actor: AuthUser, input: CreateUserInput): Promi
   const passwordHash = await bcrypt.hash(input.password, BCRYPT_COST);
   let id: number;
   try {
-    id = await usersRepo.insertUser({
-      name: input.name,
-      email: input.email,
-      passwordHash,
-      role: input.role,
-      officeId: office.OfficeId,
-      shiftStart,
-      shiftEnd,
-      status: 'ACTIVE',
+    id = await withTransaction(async (tx) => {
+      const userId = await usersRepo.insertUser(
+        {
+          name: input.name,
+          email: input.email,
+          passwordHash,
+          role: input.role,
+          officeId: office.OfficeId,
+          shiftStart,
+          shiftEnd,
+          status: 'ACTIVE',
+        },
+        tx,
+      );
+      if (linked) await officesRepo.setLinkedOffices(userId, linked, tx);
+      return userId;
     });
   } catch (err) {
     if (isUniqueViolation(err)) throw emailTaken();
@@ -96,6 +131,18 @@ export async function updateUser(
   requireSuperAdminForShift(actor, input);
   if (input.role !== undefined) requireSuperAdmin(actor, 'change roles');
 
+  if (input.officeId !== undefined || input.linkedOfficeIds !== undefined) {
+    requireSuperAdminFor(actor, input, userId);
+  }
+  await assertUserInScope(actor, userId);
+  if (input.officeId !== undefined) await requireOfficeInScope(actor, input.officeId, 'officeId');
+  const current = await usersRepo.findUserById(userId);
+  const linked = await checkLinkedOffices(
+    actor,
+    input.linkedOfficeIds,
+    input.officeId ?? current?.OfficeId ?? 0,
+  );
+
   const before = await withTransaction(async (tx) => {
     const user = await usersRepo.findUserForUpdate(userId, tx);
     if (!user) throw AppError.notFound('User not found');
@@ -105,7 +152,18 @@ export async function updateUser(
       assertCanManage(actor, user);
     }
     assertUserShift(user, input);
-    await usersRepo.updateUser(userId, input, tx);
+    const { linkedOfficeIds: _linked, ...changes } = input;
+    await usersRepo.updateUser(userId, changes, tx);
+    if (linked !== undefined) await officesRepo.setLinkedOffices(userId, linked, tx);
+    // A new home office is never also a linked one.
+    else if (input.officeId !== undefined) {
+      const existing = (await officesRepo.listLinkedOffices([userId], tx)).get(userId) ?? [];
+      await officesRepo.setLinkedOffices(
+        userId,
+        existing.map((o) => o.id).filter((id) => id !== input.officeId),
+        tx,
+      );
+    }
     return user;
   });
 
@@ -117,15 +175,23 @@ export async function updateUser(
 export async function approveUser(
   actor: AuthUser,
   userId: number,
-  shift: ApproveUserInput = {},
+  input: ApproveUserInput = {},
 ): Promise<AdminUserDto> {
+  const { officeId, linkedOfficeIds, ...shift } = input;
   requireSuperAdminForShift(actor, shift);
+  await assertUserInScope(actor, userId);
+  if (officeId !== undefined) await requireOfficeInScope(actor, officeId, 'officeId');
+  const current = await usersRepo.findUserById(userId);
+  const linked = await checkLinkedOffices(actor, linkedOfficeIds, officeId ?? current?.OfficeId ?? 0);
   await withTransaction(async (tx) => {
     const user = await usersRepo.findUserForUpdate(userId, tx);
     if (!user) throw AppError.notFound('User not found');
     if (user.Status !== 'PENDING') throw refuse('status', 'Only pending sign-ups can be approved');
     assertUserShift(user, shift);
-    if (shift.shiftStart || shift.shiftEnd) await usersRepo.updateUser(userId, shift, tx);
+    if (shift.shiftStart || shift.shiftEnd || officeId) {
+      await usersRepo.updateUser(userId, { ...shift, officeId }, tx);
+    }
+    if (linked !== undefined) await officesRepo.setLinkedOffices(userId, linked, tx);
     await usersRepo.setUserStatus(userId, 'ACTIVE', tx);
   });
   realtime.attendanceChanged(userId);
@@ -133,9 +199,10 @@ export async function approveUser(
 }
 
 /** Rejecting deletes the sign-up outright, so the person may register again later. */
-export async function rejectUser(userId: number): Promise<void> {
+export async function rejectUser(actor: AuthUser, userId: number): Promise<void> {
   const user = await usersRepo.findUserById(userId);
   if (!user) throw AppError.notFound('User not found');
+  await assertUserInScope(actor, userId);
   if (user.Status !== 'PENDING' || !(await usersRepo.deletePendingUser(userId))) {
     throw refuse('status', 'Only pending sign-ups can be rejected');
   }
@@ -146,6 +213,7 @@ export async function rejectUser(userId: number): Promise<void> {
  * session and device is dropped at once, and they disappear from dashboards and assignee lists.
  */
 export async function deactivateUser(actor: AuthUser, userId: number): Promise<AdminUserDto> {
+  await assertUserInScope(actor, userId);
   await withTransaction(async (tx) => {
     const user = await usersRepo.findUserForUpdate(userId, tx);
     if (!user) throw AppError.notFound('User not found');
@@ -162,6 +230,7 @@ export async function deactivateUser(actor: AuthUser, userId: number): Promise<A
 }
 
 export async function reactivateUser(actor: AuthUser, userId: number): Promise<AdminUserDto> {
+  await assertUserInScope(actor, userId);
   await withTransaction(async (tx) => {
     const user = await usersRepo.findUserForUpdate(userId, tx);
     if (!user) throw AppError.notFound('User not found');
@@ -176,5 +245,14 @@ export async function reactivateUser(actor: AuthUser, userId: number): Promise<A
 async function requireUserDto(userId: number): Promise<AdminUserDto> {
   const user = await usersRepo.findUserById(userId);
   if (!user) throw AppError.notFound('User not found');
-  return toAdminUserDto(user);
+  const linked = await officesRepo.listLinkedOffices([userId]);
+  return toAdminUserDto(user, linked.get(userId) ?? []);
+}
+
+/**
+ * Moving someone between offices: an admin may move employees between offices they manage; only the super admin
+ * changes which offices an admin manages.
+ */
+function requireSuperAdminFor(actor: AuthUser, _input: UpdateUserInput, userId: number): void {
+  if (actor.id === userId) requireSuperAdmin(actor, 'change your own offices');
 }

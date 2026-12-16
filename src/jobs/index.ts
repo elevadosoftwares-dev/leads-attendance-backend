@@ -2,6 +2,7 @@ import cron, { type ScheduledTask } from 'node-cron';
 import { logger } from '../utils/logger';
 import { companyTimezone, onCompanyTimezoneChange } from '../utils/time';
 import { runAutoClockOut } from './autoClockOut.job';
+import { runPurgeNotifications } from './purgeNotifications.job';
 import { runShiftReminder } from './shiftReminder.job';
 
 /**
@@ -20,7 +21,8 @@ export function startJobs(): () => void {
   const schedule = (timezone: string): ScheduledTask[] => {
     const options = { timezone, noOverlap: true };
     const tasks = [
-      cron.schedule('45 8 * * 1-5', guard('shift-reminder', runShiftReminder), {
+      // Every day: the job skips Saturdays and Sundays that are days off for each employee's office.
+      cron.schedule('45 8 * * *', guard('shift-reminder', runShiftReminder), {
         ...options,
         name: 'shift-reminder',
       }),
@@ -32,8 +34,19 @@ export function startJobs(): () => void {
           name: 'auto-clock-out',
         },
       ),
+      cron.schedule(
+        '30 3 * * *',
+        guard('purge-notifications', () => runPurgeNotifications()),
+        {
+          ...options,
+          name: 'purge-notifications',
+        },
+      ),
     ];
-    logger.info({ timezone }, 'Scheduled jobs: shift reminder (08:45 Mon–Fri), auto clock-out (23:59 daily)');
+    logger.info(
+      { timezone },
+      'Scheduled jobs: shift reminder (08:45 working days), auto clock-out (23:59 daily), notification purge (03:30 daily)',
+    );
     return tasks;
   };
 

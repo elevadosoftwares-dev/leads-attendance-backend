@@ -47,6 +47,7 @@ For a named instance (e.g. `SQLEXPRESS`), set `DB_INSTANCE` instead of relying o
 | `npm run migrate` | Apply pending migrations (from source) |
 | `npm run migrate:prod` | Apply pending migrations (from `dist/`, no dev dependencies needed) |
 | `npm run seed` | **Delete all data** and create only the office and the super admin |
+| `npm run seed:demo` | Add demo data on top of a seeded database: 2 admins and 13 employees (`@example.com`, password `Demo1234`) across the first two offices, teams, three weeks of attendance with daily reports, today's live picture, tasks, leave in every state, notices and notifications. Adds only; refuses to run twice or in production |
 | `npm run user:create -- --name "Jane Lim" --email jane@leads-ndt.com --role ADMIN` | Create an active user (use it to make the first real admin). Optional `--shift 09:00`, `--password …`; without a password a temporary one is printed once. `user:create:prod` runs the compiled version |
 | `npm test` | Integration and unit tests against a real SQL Server test database |
 | `npm run lint` | ESLint and Prettier check |
@@ -69,8 +70,7 @@ invalid. See [`.env.example`](.env.example) for the full annotated list.
 | `TEST_DB_NAME` | `${DB_NAME}_test` | **Dropped and recreated** by `npm test`; must end with `_test` |
 | `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` | | At least 32 characters each |
 | `JWT_ACCESS_TTL` / `JWT_REFRESH_TTL` | `15m` / `30d` | |
-| `APP_TIMEZONE` | `Asia/Singapore` | Fallback company timezone; the super admin sets the real one in office settings |
-| `MAX_GPS_ACCURACY_METERS` | `50` | |
+| `APP_TIMEZONE` | `Asia/Singapore` | Fallback company timezone; the super admin sets the real one (Offices screen, `PATCH /admin/company`) |
 | `CLOCK_OUT_REQUIRES_GEOFENCE` | `false` | |
 | `UPLOAD_DIR` / `MAX_UPLOAD_MB` | `./uploads` / `10` | |
 | `FIREBASE_SERVICE_ACCOUNT_PATH` | – | Path to a service-account JSON. When unset, push is a logged no-op |
@@ -86,7 +86,8 @@ invalid. See [`.env.example`](.env.example) for the full annotated list.
 creates exactly two things:
 
 - **The office** "LEADS Office Geofence", 123 Aerospace Tech Park, at 1.4170, 103.8680, radius 150 m, default shift
-  start 09:00, 10 minutes late grace. The super admin changes these afterwards with `PATCH /admin/office`.
+  start 09:00, 10 minutes late grace. The super admin changes it, and adds more offices, from the app (Profile →
+  Offices) or with `/admin/offices`.
 - **The super admin**, from `SUPERADMIN_NAME`, `SUPERADMIN_EMAIL` and `SUPERADMIN_PASSWORD` in `.env`. If
   `SUPERADMIN_PASSWORD` is empty, a random password is generated and printed once.
 
@@ -98,8 +99,26 @@ approve employees, and employees can sign up from the app.
 | Role | Can do |
 |---|---|
 | `EMPLOYEE` | Clock in and out, own tasks, attachments, announcements, own history |
-| `ADMIN` | Everything under `/admin` for employees: dashboard, tasks, announcements, manual attendance, reports, leave (record, approve, reject, cancel), employee accounts (create, approve or reject sign-ups, rename, remove, reactivate). Can **read** the office settings |
-| `SUPER_ADMIN` | Everything an admin can do, plus: **change the office settings** (name, address, location, geofence radius, default shift start and end, late grace minutes, timezone), **set anyone's shift start and end**, and **create, promote, demote or remove admins** |
+| `ADMIN` | Everything under `/admin` for the employees of the offices they manage: dashboard, tasks, teams, announcements, manual attendance, reports, leave (record, approve, reject, cancel), employee accounts (create, approve or reject sign-ups, rename, move between their offices, remove, reactivate). Can **read** their offices' settings |
+| `SUPER_ADMIN` | Everything an admin can do for **every office**, plus: **add, change, retire and restore offices** (name, address, location, geofence radius, default shift, late grace minutes), **set the company timezone**, **set anyone's shift start and end**, and **create, promote, demote or remove admins** |
+
+### Offices
+
+- The company has one or more **offices**, each with its own geofence, default shift and late grace minutes. The
+  timezone is company-wide (`/admin/company`).
+- Every user has a **home office**. An employee may also be allowed to clock in at **extra offices**
+  (`linkedOfficeIds`); clock-in picks the nearest allowed office whose geofence contains the phone, and the record
+  keeps which office it was.
+- An **admin manages** their home office plus the offices linked to them. Every `/admin` list, figure, action and
+  socket event is limited to those offices; `?officeId=` narrows further. The super admin manages every office.
+- An office can be **retired** (`POST /admin/offices/:id/deactivate`) once nobody has it as home office; its history
+  is kept and it can be restored.
+
+### Tasks for several people
+
+A task goes to one or more people (`assigneeIds`), a **team** (`teamId`, a saved group from `/admin/teams`), or
+both. Each assignee has their own status and due date and completes their own part; the task is `COMPLETED` when
+everyone has. Carrying over moves only the caller's part.
 
 There is one super admin, created by the seed. Nobody can create, change or remove it through the API, except
 renaming itself. When an admin tries a super-admin-only action, the API answers `403 FORBIDDEN`.
@@ -114,13 +133,38 @@ app.
 | Area | Endpoints |
 |---|---|
 | Auth | `POST /auth/signup`, `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/forgot-password`, `/auth/reset-password` |
-| Me | `GET /me`, `POST /me/device-token`, `GET /me/today`, `POST /me/change-password`, `GET/POST /me/leaves`, `POST /me/leaves/:id/withdraw` |
+| Me | `GET /me`, `POST /me/device-token`, `GET /me/today`, `POST /me/change-password`, `GET/POST /me/leaves`, `PATCH /me/leaves/:id` (own pending), `POST /me/leaves/:id/withdraw`, `GET /me/notifications` (`?unreadOnly=`), `GET /me/notifications/unread-count`, `POST /me/notifications/read`, `DELETE /me/notifications/:id` |
 | Attendance | `POST /attendance/clock-in`, `GET /attendance/current`, `POST /attendance/clock-out`, `GET /attendance/history?month=` |
 | Tasks | `GET /tasks?date=`, `GET /tasks/:id`, `PATCH /tasks/:id/status`, `POST /tasks/:id/attachments`, `GET /files/:attachmentId` |
 | Announcements | `GET /announcements`, `GET /announcements/:id` |
-| Admin | `/admin/tasks` (CRUD + `/stats`), `/admin/announcements` (CRUD), `GET /admin/overview`, `GET /admin/attendance/live`, `/admin/users` (list by status, create, `PATCH`, `DELETE` = remove, `/:id/approve`, `/:id/reject`, `/:id/reactivate`), `GET /admin/office` (any admin), `PATCH /admin/office` (super admin only), `POST /admin/attendance/manual`, `GET /admin/reports`, `POST/GET /admin/leaves` (`?status=` or `?date=`), `POST /admin/leaves/:id/approve` / `reject` / `cancel` |
-| Real-time | Socket.IO namespace `/admin` (`auth: { token }`, ADMIN only): `attendance:updated`, `overview:updated`, `task:updated`, `user:pending`, `leave:updated` |
+| Admin | `/admin/tasks` (CRUD + `/stats`), `/admin/teams` (CRUD), `/admin/announcements` (CRUD), `GET /admin/overview`, `GET /admin/attendance/live?date=`, `/admin/users` (list by status, create, `PATCH`, `DELETE` = remove, `/:id/approve`, `/:id/reject`, `/:id/reactivate`, `GET /:id/attendance?month=`), `POST /admin/attendance/manual`, `GET/PATCH/DELETE /admin/attendance/:id`, `GET /admin/reports/attendance` / `tasks` / `leaves` (`?from=&to=&officeId=&format=csv`), `POST/GET /admin/leaves` (`?status=` or `?date=`), `PATCH /admin/leaves/:id`, `POST /admin/leaves/:id/approve` / `reject` / `cancel`. Most lists take `?officeId=` |
+| Offices | `GET /offices` (public, for sign-up), `/admin/offices` (list; create, `PATCH /:id`, `/:id/deactivate`, `/:id/reactivate` are super admin only), `GET/PATCH /admin/company` (timezone). `/admin/office` remains for older apps |
+| Real-time | Socket.IO namespace `/admin` (`auth: { token }`, ADMIN only), scoped to the offices each admin manages: `attendance:updated`, `overview:updated` (super admin) / `overview:changed` (others refetch), `task:updated`, `user:pending`, `leave:updated` |
 | Ops | `GET /health` (checks DB connectivity; 503 when the DB is down) |
+
+### Attendance corrections
+
+- **Add:** `POST /admin/attendance/manual` records a day for someone who couldn't clock in (reason required).
+- **Correct:** `PATCH /admin/attendance/:id` changes `clockInUtc` and/or `clockOutUtc` (`null` reopens the shift). The
+  work date stays the same, neither time may be in the future, clock-out must be after clock-in, and lateness is
+  recomputed from the person's shift start and the office grace minutes. A reason is required and is shown in the
+  history as "edited by ... : reason".
+- **Delete:** `DELETE /admin/attendance/:id` (optional `reason`) removes the record and its daily report.
+- The employee is notified of each change, and admins are limited to their offices.
+
+### Notifications inbox
+
+Every push notification (except the daily shift reminder) is also stored in an inbox per user, so nothing is lost when
+the phone was offline or notifications were blocked. `GET /me/notifications` pages it newest first with the unread
+count; items carry the push payload (`data`) so the app opens the same screen. Items older than 90 days are purged
+nightly at 03:30.
+
+### Reports
+
+`GET /admin/reports/attendance`, `/tasks` and `/leaves` give one row per active employee for `from`..`to`
+(default: this month to today, at most a year) plus totals, limited to the admin's offices (`?officeId=` narrows).
+Attendance counts working days (Mon-Fri up to today) as present, late, manual, on leave or absent, with hours worked
+and an attendance rate. `?format=csv` downloads the same table as UTF-8 CSV that opens in Excel.
 
 ### Accounts: sign-up, approval and removal
 
@@ -136,7 +180,7 @@ app.
   clients can end the session and say why. `POST /admin/users/:id/reactivate` restores the account.
 - **Guards:** admins manage employees only; only the super admin manages admins; nobody can remove themselves or
   change their own role; the super admin account cannot be changed by anyone else.
-- **Shift times:** new users get the office `defaultShiftStart` and `defaultShiftEnd`. Only the super admin can give
+- **Shift times:** new users get their home office's `defaultShiftStart` and `defaultShiftEnd`. Only the super admin can give
   someone different ones; the end must be later than the start (shifts don't cross midnight). Lateness uses the start.
 - **Role changes** apply at once, because every request re-reads the account's role and status from the database.
 
@@ -158,7 +202,8 @@ These are decisions the contract left open. They are documented in `openapi.yaml
 - **Reset-password** with a bad or expired token returns `400 VALIDATION_ERROR` (field `token`).
 - **Leave:** an admin records leave as `APPROVED`; an employee requests it from today on as `PENDING`, and an admin
   approves or rejects it. Only approved leave counts as on leave (dashboard, live status, shift reminder, history).
-  Admins can cancel leave that hasn't ended; employees can withdraw pending leave, or approved leave before it starts.
+  Admins can cancel or edit (dates, reason) leave that hasn't ended; employees can edit their own pending requests
+  and withdraw pending leave, or approved leave before it starts. Edits notify the other side.
   Leave overlapping pending or approved leave of the same employee returns `400 VALIDATION_ERROR`.
   **Overlapping manual attendance** returns `409 ALREADY_CLOCKED_IN`.
 - **Logout then refresh:** presenting a revoked refresh token is treated as token reuse, so all of that user's
@@ -286,6 +331,6 @@ recycles processes, so set `ENABLE_CRON=false` there and run the jobs from a sep
 ## Notes
 
 - All timestamps are stored in UTC (`DATETIME2(0)`, whole seconds). "Today", work dates, lateness, due times and
-  cron schedules always use the company timezone (the office's `timezone`, set by the super admin; `APP_TIMEZONE`
-  until the office is read), never the server's local time. The app shows times in the `timezone` from the profile.
+  cron schedules always use the company timezone (`CompanySettings`, set by the super admin; `APP_TIMEZONE`
+  until it is read), never the server's local time. The app shows times in the `timezone` from the profile.
 - Durations come from `DATEDIFF(MINUTE, ClockInUtc, ClockOutUtc)` on the server.

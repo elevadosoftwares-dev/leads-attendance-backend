@@ -4,7 +4,8 @@ import { env } from './config/env';
 import { resolveAccessToken } from './middleware/auth';
 import { isAdminRole } from './modules/auth/auth.types';
 import { getLiveRow, getOverview } from './modules/admin/admin.service';
-import { attachAdminNamespace, userRoom } from './services/realtime.service';
+import { homeOfficesOf, scopeOf } from './modules/offices/office-scope';
+import { ALL_OFFICES_ROOM, attachAdminNamespace, officeRoom, userRoom } from './services/realtime.service';
 import { logger } from './utils/logger';
 
 /**
@@ -31,13 +32,29 @@ export function createSocketServer(server: http.Server): Server {
       next(new Error(code));
     }
   });
+  adminNs.use(async (socket, next) => {
+    // Join the office rooms before any event can arrive, so no update is missed or leaked.
+    try {
+      const user = socket.data.user;
+      const { officeIds } = await scopeOf(user);
+      await socket.join([
+        userRoom(user.id), // lets the server disconnect an admin who is removed or demoted
+        ...(officeIds === null ? [ALL_OFFICES_ROOM] : officeIds.map(officeRoom)),
+      ]);
+      next();
+    } catch (err) {
+      logger.error({ err }, 'Could not resolve admin office scope');
+      next(new Error('UNAVAILABLE'));
+    }
+  });
   adminNs.on('connection', (socket) => {
-    const userId = socket.data.user?.id;
-    logger.debug({ userId }, 'Admin dashboard connected');
-    // A room per user lets the server disconnect an admin who is removed or demoted.
-    if (userId) void socket.join(userRoom(userId));
+    logger.debug({ userId: socket.data.user?.id }, 'Admin dashboard connected');
   });
 
-  attachAdminNamespace(adminNs, { liveRow: getLiveRow, overview: getOverview });
+  attachAdminNamespace(adminNs, {
+    liveRow: getLiveRow,
+    overview: () => getOverview(),
+    officesOfUsers: homeOfficesOf,
+  });
   return io;
 }

@@ -33,13 +33,19 @@ const OFFICE = {
 const TABLES = [
   'DailyReports',
   'TaskAttachments',
+  'TaskAssignees',
   'Tasks',
+  'TeamMembers',
+  'Teams',
   'Attendance',
   'Leaves',
+  'WorkingWeekends',
+  'Holidays',
   'Announcements',
   'DeviceTokens',
   'PasswordResets',
   'RefreshTokens',
+  'UserOffices',
   'Users',
   'Offices',
 ];
@@ -78,8 +84,13 @@ async function seed() {
 
   try {
     for (const table of TABLES) {
+      // RESEED 0 makes the next id 1 only on a table that has held rows. On a table that never has
+      // (a fresh database), the next id would be 0, which no token accepts, so leave those alone.
       await new sql.Request(tx).batch(
-        `DELETE FROM dbo.${table}; DBCC CHECKIDENT ('dbo.${table}', RESEED, 0) WITH NO_INFOMSGS;`,
+        `DELETE FROM dbo.${table};
+         IF EXISTS (SELECT 1 FROM sys.identity_columns
+                    WHERE object_id = OBJECT_ID(N'dbo.${table}') AND last_value IS NOT NULL)
+           DBCC CHECKIDENT ('dbo.${table}', RESEED, 0) WITH NO_INFOMSGS;`,
       );
     }
 

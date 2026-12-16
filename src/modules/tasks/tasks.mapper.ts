@@ -1,8 +1,15 @@
 import { env } from '../../config/env';
 import { initialsOf } from '../../utils/format';
 import { isoUtc } from '../../utils/time';
-import type { AttachmentRow, TaskRow } from './tasks.repository';
-import type { AttachmentDto, TaskDetail, TaskSummary, TaskSummaryWithAssignee } from './tasks.types';
+import type { AssigneeRow, AttachmentRow, TaskRow } from './tasks.repository';
+import type {
+  AttachmentDto,
+  PersonRef,
+  TaskAssigneeDto,
+  TaskDetail,
+  TaskSummary,
+  TaskSummaryWithAssignee,
+} from './tasks.types';
 
 export function toTaskSummary(row: TaskRow): TaskSummary {
   return {
@@ -15,10 +22,26 @@ export function toTaskSummary(row: TaskRow): TaskSummary {
   };
 }
 
-export function toTaskSummaryWithAssignee(row: TaskRow): TaskSummaryWithAssignee {
+const person = (id: number, name: string): PersonRef => ({ id, name, initials: initialsOf(name) });
+
+export function toAssigneeDto(row: AssigneeRow): TaskAssigneeDto {
+  return {
+    ...person(row.UserId, row.Name),
+    status: row.Status,
+    dueUtc: isoUtc(row.DueUtc),
+    completedUtc: isoUtc(row.CompletedUtc),
+  };
+}
+
+export function toTaskSummaryWithAssignee(row: TaskRow, assignees: AssigneeRow[]): TaskSummaryWithAssignee {
+  const list = assignees.map(toAssigneeDto);
+  const first = list[0];
   return {
     ...toTaskSummary(row),
-    assignee: { id: row.AssigneeId, name: row.AssigneeName, initials: initialsOf(row.AssigneeName) },
+    assignee: first ? person(first.id, first.name) : person(0, 'Unassigned'),
+    assignees: list,
+    team: row.TeamId !== null && row.TeamName !== null ? { id: row.TeamId, name: row.TeamName } : null,
+    progress: { completed: list.filter((a) => a.status === 'COMPLETED').length, total: list.length },
   };
 }
 
@@ -37,9 +60,13 @@ export function toAttachmentDto(row: AttachmentRow): AttachmentDto {
   };
 }
 
-export function toTaskDetail(row: TaskRow, attachments: AttachmentRow[]): TaskDetail {
+export function toTaskDetail(
+  row: TaskRow,
+  assignees: AssigneeRow[],
+  attachments: AttachmentRow[],
+): TaskDetail {
   return {
-    ...toTaskSummaryWithAssignee(row),
+    ...toTaskSummaryWithAssignee(row, assignees),
     description: row.Description,
     createdBy: { id: row.CreatedBy, name: row.CreatedByName },
     completedUtc: isoUtc(row.CompletedUtc),

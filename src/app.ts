@@ -11,6 +11,7 @@ import { attendanceRouter } from './modules/attendance/attendance.routes';
 import { createAuthRouter } from './modules/auth/auth.routes';
 import { healthRouter } from './modules/health/health.routes';
 import { meRouter } from './modules/me/me.routes';
+import { publicOfficesRouter } from './modules/offices/offices.routes';
 import { filesRouter, tasksRouter } from './modules/tasks/tasks.routes';
 import { logger } from './utils/logger';
 
@@ -18,6 +19,7 @@ function apiRouter(): Router {
   const router = Router();
   router.use('/health', healthRouter);
   router.use('/auth', createAuthRouter());
+  router.use('/offices', publicOfficesRouter);
   router.use('/me', meRouter);
   router.use('/attendance', attendanceRouter);
   router.use('/tasks', tasksRouter);

@@ -76,7 +76,12 @@ describe('POST /attendance/clock-in (geofence validation)', () => {
     const res = await clockIn(mark, fix(200));
     expect(res.status).toBe(422);
     expect(res.body.error.code).toBe('OUTSIDE_GEOFENCE');
-    expect(res.body.error.details).toEqual({ distanceMeters: 200, radiusMeters: 150 });
+    expect(res.body.error.details).toEqual({
+      distanceMeters: 200,
+      radiusMeters: 150,
+      officeId,
+      officeName: 'LEADS Office Geofence',
+    });
     expect(await scalar<number>('SELECT COUNT(*) FROM dbo.Attendance')).toBe(0);
   });
 
@@ -93,6 +98,19 @@ describe('POST /attendance/clock-in (geofence validation)', () => {
       code: 'LOW_ACCURACY',
       details: { accuracy: 80, maxAccuracy: 50 },
     });
+  });
+
+  it('uses the accuracy each office sets, and says what is needed', async () => {
+    const loose = await createOffice({ name: 'Deep Indoor Lab', maxAccuracy: 100 });
+    const lab = await createUser(loose, { name: 'Lab Tech' });
+    // ±80 m is too rough for the default 50 m office, fine for the 100 m one.
+    expect((await clockIn(mark, fix(10, { accuracy: 80 }))).body.error.message).toBe(
+      'GPS accuracy is too low (±80 m, needs ±50 m or better). Move near a window or door and try again.',
+    );
+    const ok = await clockIn(lab, fix(10, { accuracy: 80 }));
+    expect(ok.status).toBe(201);
+    const worse = await clockIn(mark, fix(10, { accuracy: 120 }));
+    expect(worse.body.error.details).toEqual({ accuracy: 120, maxAccuracy: 50 });
   });
 
   it('rejects mocked locations first, before accuracy and distance', async () => {
@@ -406,6 +424,23 @@ describe('POST /attendance/clock-out', () => {
     expect(Math.round(await scalar<number>('SELECT OutDistanceMeters FROM dbo.Attendance'))).toBe(2000);
   });
 
+  it('accepts a rough indoor fix by default, but not when the geofence is enforced', async () => {
+    await createAttendance({
+      userId: mark.id,
+      workDate: todayWorkDate(),
+      clockInUtc: new Date(Date.now() - 60_000),
+    });
+    env.CLOCK_OUT_REQUIRES_GEOFENCE = true;
+    try {
+      expect((await clockOut(mark, { ...fix(10, { accuracy: 120 }) })).body.error.code).toBe('LOW_ACCURACY');
+    } finally {
+      env.CLOCK_OUT_REQUIRES_GEOFENCE = false;
+    }
+    const res = await clockOut(mark, { ...fix(10, { accuracy: 120 }) });
+    expect(res.status).toBe(200);
+    expect(Number(await scalar<number>('SELECT OutAccuracy FROM dbo.Attendance'))).toBe(120);
+  });
+
   it('enforces the geofence when CLOCK_OUT_REQUIRES_GEOFENCE=true', async () => {
     env.CLOCK_OUT_REQUIRES_GEOFENCE = true;
     try {
@@ -489,14 +524,18 @@ describe('GET /attendance/history', () => {
       '2026-10-05',
     ]);
     expect(res.body.data.days[2]).toEqual({
+      id: expect.any(Number),
       workDate: '2026-10-05',
       clockInUtc: '2026-10-05T01:00:00Z',
       clockOutUtc: '2026-10-05T09:00:00Z',
       durationMinutes: 480,
       method: 'GEOFENCE',
       isLate: false,
+      office: { id: officeId, name: 'LEADS Office Geofence' },
       tasksCompleted: 1,
       tasksTotal: 2,
+      manualReason: null,
+      correction: null,
     });
     expect(res.body.data.days[0].durationMinutes).toBeNull();
   });

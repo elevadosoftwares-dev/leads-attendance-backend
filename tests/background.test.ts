@@ -174,7 +174,31 @@ describe('shift reminder job', () => {
     expect(spy).toHaveBeenCalledWith(
       [mark.id],
       expect.objectContaining({ data: { type: 'SHIFT_REMINDER' } }),
+      { inbox: false },
     );
+  });
+
+  it('skips the morning off (whole day or AM half day) but not an afternoon half day', async () => {
+    const sarah = await createUser(officeId, { name: 'Sarah Lee' });
+    const leave = (user: TestUser, halfDay: 'AM' | 'PM') =>
+      request(app)
+        .post('/api/v1/admin/leaves')
+        .set(auth(admin))
+        .send({ userId: user.id, fromDate: today, toDate: today, halfDay, reason: 'Errand' });
+    await leave(mark, 'AM');
+    await leave(sarah, 'PM');
+    vi.spyOn(pushService, 'notifyUsers').mockResolvedValue();
+    expect((await runShiftReminder()).sort()).toEqual([john.id, sarah.id].sort());
+  });
+
+  it('reminds nobody on a holiday', async () => {
+    await scalar(
+      `INSERT INTO dbo.Holidays (HolidayDate, Name, OfficeId, CreatedBy) OUTPUT INSERTED.HolidayId
+       VALUES (@d, N'Vesak Day', NULL, @u)`,
+      (r) => r.input('d', today).input('u', admin.id),
+    );
+    vi.spyOn(pushService, 'notifyUsers').mockResolvedValue();
+    expect(await runShiftReminder()).toEqual([]);
   });
 });
 

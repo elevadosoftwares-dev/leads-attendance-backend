@@ -10,12 +10,22 @@ export interface AttendanceRow {
   Method: 'GEOFENCE' | 'MANUAL';
   IsLate: boolean;
   InDistanceMeters: number | null;
+  OfficeId: number | null;
+  OfficeName: string | null;
+  ManualReason: string | null;
+  EditedBy: number | null;
+  EditedByName: string | null;
+  EditedUtc: Date | null;
+  EditReason: string | null;
 }
 
 const ATTENDANCE_COLUMNS = `
   a.AttendanceId, a.UserId, a.WorkDate, a.ClockInUtc, a.ClockOutUtc,
   CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS DurationMinutes,
-  a.Method, a.IsLate, a.InDistanceMeters`;
+  a.Method, a.IsLate, a.InDistanceMeters, a.OfficeId,
+  (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = a.OfficeId) AS OfficeName,
+  a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason,
+  (SELECT e.Name FROM dbo.Users e WHERE e.UserId = a.EditedBy) AS EditedByName`;
 
 /** The user's open shift, if any. `lock` takes an update lock for the rest of the transaction. */
 export async function findOpenShift(
@@ -68,6 +78,7 @@ export interface LocationFix {
 
 export async function insertGeofenceClockIn(
   userId: number,
+  officeId: number,
   workDate: string,
   clockInUtc: Date,
   isLate: boolean,
@@ -83,10 +94,12 @@ export async function insertGeofenceClockIn(
     .input('accuracy', sql.Decimal(9, 2), location.accuracy)
     .input('distance', sql.Decimal(12, 2), location.distanceMeters)
     .input('isLate', sql.Bit, isLate)
+    .input('officeId', sql.Int, officeId)
     .query<{ AttendanceId: number }>(
-      `INSERT INTO dbo.Attendance (UserId, WorkDate, ClockInUtc, InLat, InLng, InAccuracy, InDistanceMeters, Method, IsLate)
+      `INSERT INTO dbo.Attendance (UserId, OfficeId, WorkDate, ClockInUtc, InLat, InLng, InAccuracy, InDistanceMeters,
+                                   Method, IsLate)
        OUTPUT INSERTED.AttendanceId
-       VALUES (@userId, @workDate, @clockIn, @lat, @lng, @accuracy, @distance, N'GEOFENCE', @isLate)`,
+       VALUES (@userId, @officeId, @workDate, @clockIn, @lat, @lng, @accuracy, @distance, N'GEOFENCE', @isLate)`,
     );
   return result.recordset[0]!.AttendanceId;
 }
@@ -115,6 +128,7 @@ export async function closeShift(
 
 export interface ManualAttendance {
   userId: number;
+  officeId: number;
   workDate: string;
   clockInUtc: Date;
   clockOutUtc: Date | null;
@@ -133,10 +147,12 @@ export async function insertManualAttendance(record: ManualAttendance, db?: Quer
     .input('isLate', sql.Bit, record.isLate)
     .input('reason', sql.NVarChar(500), record.reason)
     .input('createdBy', sql.Int, record.createdBy)
+    .input('officeId', sql.Int, record.officeId)
     .query<{ AttendanceId: number }>(
-      `INSERT INTO dbo.Attendance (UserId, WorkDate, ClockInUtc, ClockOutUtc, Method, IsLate, ManualReason, CreatedBy)
+      `INSERT INTO dbo.Attendance (UserId, OfficeId, WorkDate, ClockInUtc, ClockOutUtc, Method, IsLate, ManualReason,
+                                   CreatedBy)
        OUTPUT INSERTED.AttendanceId
-       VALUES (@userId, @workDate, @clockIn, @clockOut, N'MANUAL', @isLate, @reason, @createdBy)`,
+       VALUES (@userId, @officeId, @workDate, @clockIn, @clockOut, N'MANUAL', @isLate, @reason, @createdBy)`,
     );
   return result.recordset[0]!.AttendanceId;
 }
@@ -183,8 +199,8 @@ export async function listHistory(userId: number, from: string, to: string): Pro
          FROM dbo.Attendance a
          OUTER APPLY (
            SELECT COUNT(*) AS Total, SUM(CASE WHEN tk.Status = N'COMPLETED' THEN 1 ELSE 0 END) AS Completed
-             FROM dbo.Tasks tk
-            WHERE tk.AssigneeId = a.UserId AND tk.DueWorkDate = a.WorkDate
+             FROM dbo.TaskAssignees tk
+            WHERE tk.UserId = a.UserId AND tk.DueWorkDate = a.WorkDate
          ) t
         WHERE a.UserId = @userId AND a.WorkDate BETWEEN @from AND @to
         ORDER BY a.WorkDate DESC`,
@@ -209,4 +225,43 @@ export async function hasDailyReport(attendanceId: number, db?: Queryable): Prom
     .input('id', sql.Int, attendanceId)
     .query<{ n: number }>('SELECT COUNT(*) AS n FROM dbo.DailyReports WHERE AttendanceId = @id');
   return result.recordset[0]!.n > 0;
+}
+
+export interface AttendanceCorrection {
+  clockInUtc: Date;
+  clockOutUtc: Date | null;
+  isLate: boolean;
+  editedBy: number;
+  reason: string;
+}
+
+/** An admin's correction of the times; the latest correction is kept on the row. */
+export async function updateAttendanceTimes(
+  attendanceId: number,
+  change: AttendanceCorrection,
+  db?: Queryable,
+): Promise<void> {
+  const request = await createRequest(db);
+  await request
+    .input('id', sql.Int, attendanceId)
+    .input('clockIn', sql.DateTime2(0), change.clockInUtc)
+    .input('clockOut', sql.DateTime2(0), change.clockOutUtc)
+    .input('isLate', sql.Bit, change.isLate)
+    .input('editedBy', sql.Int, change.editedBy)
+    .input('reason', sql.NVarChar(500), change.reason)
+    .query(
+      `UPDATE dbo.Attendance
+          SET ClockInUtc = @clockIn, ClockOutUtc = @clockOut, IsLate = @isLate,
+              EditedBy = @editedBy, EditedUtc = SYSUTCDATETIME(), EditReason = @reason, UpdatedUtc = SYSUTCDATETIME()
+        WHERE AttendanceId = @id`,
+    );
+}
+
+/** Deletes an attendance record together with its daily report. */
+export async function deleteAttendance(attendanceId: number, db?: Queryable): Promise<void> {
+  const request = await createRequest(db);
+  await request.input('id', sql.Int, attendanceId).query(
+    `DELETE FROM dbo.DailyReports WHERE AttendanceId = @id;
+       DELETE FROM dbo.Attendance WHERE AttendanceId = @id;`,
+  );
 }

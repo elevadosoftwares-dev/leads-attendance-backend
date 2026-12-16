@@ -8,11 +8,11 @@ import { logger } from '../../utils/logger';
 import { fromTimeColumn, isUniqueViolation } from '../../db/pool';
 import { pushService } from '../../services/push.service';
 import { realtime } from '../../services/realtime.service';
+import { adminIdsForOffice } from '../offices/office-scope';
 import * as officesRepo from '../offices/offices.repository';
 import { toUserDto, type UserDto } from '../users/users.mapper';
 import * as usersRepo from '../users/users.repository';
 import * as authRepo from './auth.repository';
-import { ADMIN_ROLES } from './auth.types';
 import { generateOpaqueToken, hashToken, refreshTokenExpiry, signAccessToken } from './token.service';
 
 export const BCRYPT_COST = 12;
@@ -144,6 +144,18 @@ export async function requireDefaultOffice(): Promise<officesRepo.OfficeRow> {
   return office;
 }
 
+/** The chosen office when it is active, otherwise (none chosen) the default one. */
+export async function requireActiveOffice(officeId: number | undefined, field = 'officeId') {
+  if (officeId === undefined) return requireDefaultOffice();
+  const office = await officesRepo.findOffice(officeId);
+  if (!office || !office.IsActive) {
+    throw AppError.validation('Choose an active office', {
+      fields: [{ field, message: 'must be an active office' }],
+    });
+  }
+  return office;
+}
+
 export const emailTaken = () =>
   new AppError(409, 'EMAIL_TAKEN', 'An account with this email already exists', {
     fields: [{ field: 'email', message: 'is already registered' }],
@@ -160,8 +172,13 @@ export interface PendingUserDto {
  * Self sign-up. The account is created as a PENDING employee and cannot log in until an admin approves it;
  * admins are only ever created by the super admin. The shift start and end are the office defaults.
  */
-export async function signup(name: string, email: string, password: string): Promise<PendingUserDto> {
-  const office = await requireDefaultOffice();
+export async function signup(
+  name: string,
+  email: string,
+  password: string,
+  officeId?: number,
+): Promise<PendingUserDto> {
+  const office = await requireActiveOffice(officeId);
 
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
   let id: number;
@@ -183,13 +200,13 @@ export async function signup(name: string, email: string, password: string): Pro
 
   const dto: PendingUserDto = { id, name, email, status: 'PENDING' };
   realtime.userPending(dto);
-  void pushService.notifyAllActive(
-    {
+  // Only the admins of the chosen office (and the super admin) can approve it.
+  void adminIdsForOffice(office.OfficeId).then((admins) =>
+    pushService.notifyUsers(admins, {
       title: 'New sign-up awaiting approval',
-      body: `${name} (${email})`,
+      body: `${name} (${email}) · ${office.Name}`,
       data: { type: 'USER_PENDING', userId: String(id) },
-    },
-    ADMIN_ROLES,
+    }),
   );
   return dto;
 }

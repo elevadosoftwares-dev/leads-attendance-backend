@@ -11,6 +11,27 @@ export interface AttendanceDto {
   method: 'GEOFENCE' | 'MANUAL';
   isLate: boolean;
   clockInDistanceMeters: number | null;
+  /** The office whose geofence the shift was clocked in at. */
+  office: { id: number; name: string } | null;
+  /** Why an admin recorded it by hand (MANUAL records). */
+  manualReason: string | null;
+  /** The latest correction of the times by an admin, if any. */
+  correction: AttendanceCorrectionDto | null;
+}
+
+export interface AttendanceCorrectionDto {
+  by: { id: number; name: string };
+  utc: string;
+  reason: string;
+}
+
+export function correctionOf(row: AttendanceRow): AttendanceCorrectionDto | null {
+  if (row.EditedBy === null || row.EditedUtc === null) return null;
+  return {
+    by: { id: row.EditedBy, name: row.EditedByName ?? '' },
+    utc: isoUtc(row.EditedUtc),
+    reason: row.EditReason ?? '',
+  };
 }
 
 export function toAttendanceDto(row: AttendanceRow): AttendanceDto {
@@ -23,5 +44,9 @@ export function toAttendanceDto(row: AttendanceRow): AttendanceDto {
     method: row.Method,
     isLate: row.IsLate,
     clockInDistanceMeters: row.InDistanceMeters === null ? null : Math.round(Number(row.InDistanceMeters)),
+    office:
+      row.OfficeId !== null && row.OfficeName !== null ? { id: row.OfficeId, name: row.OfficeName } : null,
+    manualReason: row.ManualReason,
+    correction: correctionOf(row),
   };
 }

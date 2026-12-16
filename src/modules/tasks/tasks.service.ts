@@ -10,10 +10,11 @@ import type { Paginated } from '../../utils/apiResponse';
 import { logger } from '../../utils/logger';
 import { combineWorkDateAndTime, nowUtc, toLocalTime, todayWorkDate } from '../../utils/time';
 import { isAdminRole, type AuthUser } from '../auth/auth.types';
-import { findUserById } from '../users/users.repository';
+import { officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
+import { requireAssignableEmployees, teamMemberIds } from '../teams/teams.service';
 import { toAttachmentDto, toTaskDetail, toTaskSummary, toTaskSummaryWithAssignee } from './tasks.mapper';
 import * as repo from './tasks.repository';
-import type { CreateTaskInput, UpdateTaskInput } from './tasks.schemas';
+import type { AdminListQuery, CreateTaskInput, UpdateTaskInput } from './tasks.schemas';
 import type {
   AttachmentDto,
   TaskDetail,
@@ -21,6 +22,12 @@ import type {
   TaskSummary,
   TaskSummaryWithAssignee,
 } from './tasks.types';
+
+/*
+ * A task has one or more assignees. Each assignee moves their own part TODO → IN_PROGRESS → COMPLETED; the task
+ * itself is COMPLETED once everyone has finished. Admins see the roll-up with per-person progress; employees see
+ * their own part.
+ */
 
 /** Allowed employee status moves. CARRIED_OVER behaves like TODO on its new date. */
 const TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
@@ -30,27 +37,47 @@ const TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
   COMPLETED: [],
 };
 
+const notFound = () => AppError.notFound('Task not found');
+
 async function loadTask(taskId: number): Promise<repo.TaskRow> {
   const task = await repo.findTaskById(taskId);
-  if (!task) throw AppError.notFound('Task not found');
+  if (!task) throw notFound();
   return task;
 }
 
-/** Admins can see any task; employees only their own. */
-function assertCanView(user: AuthUser, task: repo.TaskRow): void {
-  if (!isAdminRole(user.role) && task.AssigneeId !== user.id) {
-    throw AppError.forbidden('You can only access your own tasks');
-  }
+/** The roll-up view, with every assignee. */
+async function adminDetail(taskId: number): Promise<TaskDetail> {
+  const [task, assignees, attachments] = await Promise.all([
+    loadTask(taskId),
+    repo.listAssignees([taskId]),
+    repo.listAttachments(taskId),
+  ]);
+  return toTaskDetail(task, assignees.get(taskId) ?? [], attachments);
 }
 
-async function detail(taskId: number): Promise<TaskDetail> {
-  const [task, attachments] = await Promise.all([loadTask(taskId), repo.listAttachments(taskId)]);
-  return toTaskDetail(task, attachments);
+/** The task as one assignee sees it (their own status and due date), with everyone's progress. */
+async function assigneeDetail(taskId: number, userId: number): Promise<TaskDetail> {
+  const [task, assignees, attachments] = await Promise.all([
+    repo.findAssignment(taskId, userId),
+    repo.listAssignees([taskId]),
+    repo.listAttachments(taskId),
+  ]);
+  if (!task) throw notFound();
+  return toTaskDetail(task, assignees.get(taskId) ?? [], attachments);
 }
 
-function emitTaskChanged(row: repo.TaskRow | null): void {
-  if (row) realtime.tasksChanged([toTaskSummaryWithAssignee(row)]);
+/** Emits `task:updated` with the roll-up of each task. */
+async function emitTasksChanged(taskIds: number[]): Promise<void> {
+  const [rows, assignees] = await Promise.all([
+    Promise.all(taskIds.map((id) => repo.findTaskById(id))),
+    repo.listAssignees(taskIds),
+  ]);
+  realtime.tasksChanged(
+    rows.filter((r) => r !== null).map((r) => toTaskSummaryWithAssignee(r, assignees.get(r.TaskId) ?? [])),
+  );
 }
+
+// ---------- Employee ----------
 
 export async function listForDate(
   userId: number,
@@ -65,41 +92,51 @@ export async function listForDate(
   };
 }
 
+/** Admins may view tasks of people they manage; employees only tasks they are assigned. */
 export async function getTask(user: AuthUser, taskId: number): Promise<TaskDetail> {
-  const task = await loadTask(taskId);
-  assertCanView(user, task);
-  return detail(taskId);
+  if (isAdminRole(user.role)) {
+    await loadTask(taskId);
+    await assertTaskInScope(user, taskId);
+    return adminDetail(taskId);
+  }
+  await assertOwnTask(user, taskId);
+  return assigneeDetail(taskId, user.id);
 }
 
-/** Throws NOT_FOUND / FORBIDDEN unless the employee owns the task. */
+/** Throws NOT_FOUND / FORBIDDEN unless the employee is one of the task's assignees. */
 export async function assertOwnTask(user: AuthUser, taskId: number): Promise<repo.TaskRow> {
-  const task = await loadTask(taskId);
-  if (task.AssigneeId !== user.id) throw AppError.forbidden('You can only modify your own tasks');
-  return task;
+  const own = await repo.findAssignment(taskId, user.id);
+  if (own) return own;
+  await loadTask(taskId);
+  throw AppError.forbidden('You can only modify your own tasks');
 }
 
 export async function updateStatus(user: AuthUser, taskId: number, status: TaskStatus): Promise<TaskDetail> {
-  const task = await assertOwnTask(user, taskId);
-  if (!TRANSITIONS[task.Status].includes(status)) {
-    throw AppError.validation(`A ${task.Status} task cannot be moved to ${status}`, {
+  const own = await assertOwnTask(user, taskId);
+  if (!TRANSITIONS[own.Status].includes(status)) {
+    throw AppError.validation(`A ${own.Status} task cannot be moved to ${status}`, {
       fields: [
         {
           field: 'status',
-          message: `allowed from ${task.Status}: ${TRANSITIONS[task.Status].join(', ') || 'none'}`,
+          message: `allowed from ${own.Status}: ${TRANSITIONS[own.Status].join(', ') || 'none'}`,
         },
       ],
-      currentStatus: task.Status,
+      currentStatus: own.Status,
     });
   }
   const completedUtc = status === 'COMPLETED' ? nowUtc() : null;
-  const changed = await repo.transitionTaskStatus(taskId, task.Status, status, completedUtc);
+  const changed = await withTransaction(async (tx) => {
+    const ok = await repo.transitionAssignment(taskId, user.id, own.Status, status, completedUtc, tx);
+    if (ok) await repo.refreshRollup(taskId, tx);
+    return ok;
+  });
   if (!changed) {
     throw AppError.validation('The task was changed by someone else; reload and try again', {
       fields: [{ field: 'status', message: 'stale status' }],
     });
   }
-  emitTaskChanged(await repo.findTaskById(taskId));
-  return detail(taskId);
+  await emitTasksChanged([taskId]);
+  return assigneeDetail(taskId, user.id);
 }
 
 export async function addAttachment(
@@ -120,7 +157,7 @@ export async function addAttachment(
         UploadedBy: user.id,
         UploadedUtc: nowUtc(),
       });
-      emitTaskChanged(await repo.findTaskById(taskId));
+      await emitTasksChanged([taskId]);
       return toAttachmentDto(row);
     } catch (err) {
       await storage.remove(key).catch(() => undefined);
@@ -133,10 +170,9 @@ export async function addAttachment(
 }
 
 export async function openAttachment(user: AuthUser, attachmentId: number) {
-  const attachment = await repo.findAttachmentWithOwner(attachmentId);
+  const attachment = await repo.findAttachmentFor(attachmentId, user.id);
   if (!attachment) throw AppError.notFound('File not found');
-  const allowed =
-    isAdminRole(user.role) || attachment.AssigneeId === user.id || attachment.UploadedBy === user.id;
+  const allowed = isAdminRole(user.role) || attachment.IsAssignee || attachment.UploadedBy === user.id;
   if (!allowed) throw AppError.forbidden('You do not have access to this file');
   try {
     const { stream, size } = await storage.open(attachment.StoredPath);
@@ -149,63 +185,114 @@ export async function openAttachment(user: AuthUser, attachmentId: number) {
 
 // ---------- Admin ----------
 
-async function assertAssignable(assigneeId: number): Promise<void> {
-  const assignee = await findUserById(assigneeId);
-  if (!assignee || !assignee.IsActive || assignee.Role !== 'EMPLOYEE') {
-    throw AppError.validation('Assignee must be an active employee', {
-      fields: [{ field: 'assigneeId', message: 'must be an active employee' }],
-    });
-  }
+/** Forbidden unless some assignee of the task is based in an office the admin manages. */
+async function assertTaskInScope(actor: AuthUser, taskId: number): Promise<void> {
+  const scope = await scopeOf(actor);
+  if (!(await repo.taskInOffices(taskId, scope.officeIds))) throw outsideScope();
 }
 
-function notifyAssignee(assigneeId: number, taskId: number, title: string, heading: string): void {
-  void pushService.notifyUsers([assigneeId], {
+/** Everyone the task should go to: the listed people plus the team's members, checked against the admin's offices. */
+async function resolveAssignees(
+  actor: AuthUser,
+  input: { assigneeId?: number; assigneeIds?: number[]; teamId?: number | null },
+): Promise<number[]> {
+  const ids = [...(input.assigneeIds ?? []), ...(input.assigneeId !== undefined ? [input.assigneeId] : [])];
+  const team = input.teamId ? await teamMemberIds(actor, input.teamId) : [];
+  const all = [...new Set([...ids, ...team])];
+  if (all.length === 0) {
+    throw AppError.validation('Choose at least one assignee', {
+      fields: [
+        { field: 'assigneeIds', message: input.teamId ? 'the team has no active members' : 'is empty' },
+      ],
+    });
+  }
+  return requireAssignableEmployees(all, await scopeOf(actor), input.teamId ? 'teamId' : 'assigneeIds');
+}
+
+function notifyAssignees(userIds: number[], taskId: number, title: string, heading: string): void {
+  if (userIds.length === 0) return;
+  void pushService.notifyUsers(userIds, {
     title: heading,
     body: title,
     data: { type: 'TASK', taskId: String(taskId) },
   });
 }
 
-export async function createTask(adminId: number, input: CreateTaskInput): Promise<TaskDetail> {
-  await assertAssignable(input.assigneeId);
-  const taskId = await repo.insertTask({
-    title: input.title,
-    description: input.description,
-    assigneeId: input.assigneeId,
-    createdBy: adminId,
-    priority: input.priority,
-    dueUtc: combineWorkDateAndTime(input.dueDate, input.dueTime),
-    dueWorkDate: input.dueDate,
-  });
-  // The assignee always hears about a new task; `notify` is accepted for older clients but ignored.
-  notifyAssignee(input.assigneeId, taskId, input.title, 'New task assigned');
-  emitTaskChanged(await repo.findTaskById(taskId));
-  return detail(taskId);
+export async function createTask(actor: AuthUser, input: CreateTaskInput): Promise<TaskDetail> {
+  const assignees = await resolveAssignees(actor, input);
+  const taskId = await withTransaction((tx) =>
+    repo.insertTask(
+      {
+        title: input.title,
+        description: input.description,
+        createdBy: actor.id,
+        priority: input.priority,
+        dueUtc: combineWorkDateAndTime(input.dueDate, input.dueTime),
+        dueWorkDate: input.dueDate,
+        teamId: input.teamId ?? null,
+      },
+      assignees,
+      tx,
+    ),
+  );
+  // Assignees always hear about a new task; `notify` is accepted for older clients but ignored.
+  notifyAssignees(assignees, taskId, input.title, 'New task assigned');
+  await emitTasksChanged([taskId]);
+  return adminDetail(taskId);
 }
 
 export async function listForAdmin(
-  filter: repo.AdminTaskFilter,
-  page: number,
-  pageSize: number,
+  actor: AuthUser,
+  query: AdminListQuery,
 ): Promise<Paginated<TaskSummaryWithAssignee>> {
-  const { rows, total } = await repo.listTasksForAdmin(filter, page, pageSize);
-  return { items: rows.map(toTaskSummaryWithAssignee), page, pageSize, total };
+  const { page, pageSize, officeId, ...filter } = query;
+  const officeIds = officeFilter(await scopeOf(actor), officeId);
+  const { rows, total } = await repo.listTasksForAdmin({ ...filter, officeIds }, page, pageSize);
+  const assignees = await repo.listAssignees(rows.map((r) => r.TaskId));
+  return {
+    items: rows.map((r) => toTaskSummaryWithAssignee(r, assignees.get(r.TaskId) ?? [])),
+    page,
+    pageSize,
+    total,
+  };
 }
 
-export function stats(): Promise<{ pending: number; completed: number }> {
-  return repo.taskStats();
+export async function stats(
+  actor: AuthUser,
+  officeId?: number,
+): Promise<{ pending: number; completed: number }> {
+  return repo.taskStats(officeFilter(await scopeOf(actor), officeId));
 }
 
-export async function updateTask(taskId: number, input: UpdateTaskInput): Promise<TaskDetail> {
+export async function updateTask(
+  actor: AuthUser,
+  taskId: number,
+  input: UpdateTaskInput,
+): Promise<TaskDetail> {
   const task = await loadTask(taskId);
-  if (input.assigneeId !== undefined) await assertAssignable(input.assigneeId);
+  await assertTaskInScope(actor, taskId);
+
+  // `teamId: null` on its own only unlinks the team; the people stay.
+  const reassigning =
+    input.assigneeId !== undefined ||
+    input.assigneeIds !== undefined ||
+    (input.teamId !== undefined && input.teamId !== null);
+  const assignees = reassigning
+    ? await resolveAssignees(actor, {
+        assigneeId: input.assigneeId,
+        assigneeIds: input.assigneeIds,
+        teamId: input.teamId,
+      })
+    : undefined;
 
   const changes: repo.TaskUpdate = {
     title: input.title,
     description: input.description,
-    assigneeId: input.assigneeId,
     priority: input.priority,
   };
+  // A new set of people without a team unlinks the team; a team links it.
+  if (input.teamId !== undefined) changes.teamId = input.teamId;
+  else if (reassigning) changes.teamId = null;
   if (input.dueDate !== undefined || input.dueTime !== undefined) {
     // A partial change keeps the other half of the existing due date/time.
     const dueDate = input.dueDate ?? fromDateColumn(task.DueWorkDate);
@@ -213,25 +300,27 @@ export async function updateTask(taskId: number, input: UpdateTaskInput): Promis
     changes.dueUtc = combineWorkDateAndTime(dueDate, dueTime);
     changes.dueWorkDate = dueDate;
   }
-  await repo.updateTask(taskId, changes);
 
-  const updated = await detail(taskId);
-  // A new assignee is always told; other edits push only with `notify: true`.
-  const reassigned = input.assigneeId !== undefined && input.assigneeId !== task.AssigneeId;
-  if (reassigned || input.notify) {
-    notifyAssignee(
-      updated.assignee.id,
-      taskId,
-      updated.title,
-      reassigned ? 'New task assigned' : 'Task updated',
-    );
+  const added = await withTransaction(async (tx): Promise<number[]> => {
+    await repo.updateTask(taskId, changes, tx);
+    return assignees ? repo.setAssignees(taskId, assignees, tx) : [];
+  });
+
+  const updated = await adminDetail(taskId);
+  // New assignees are always told; everyone else hears about edits only with `notify: true`.
+  notifyAssignees(added, taskId, updated.title, 'New task assigned');
+  if (input.notify) {
+    const others = updated.assignees.map((a) => a.id).filter((id) => !added.includes(id));
+    notifyAssignees(others, taskId, updated.title, 'Task updated');
   }
-  emitTaskChanged(await repo.findTaskById(taskId));
+  await emitTasksChanged([taskId]);
   return updated;
 }
 
-export async function deleteTask(taskId: number): Promise<void> {
+export async function deleteTask(actor: AuthUser, taskId: number): Promise<void> {
   const task = await loadTask(taskId);
+  await assertTaskInScope(actor, taskId);
+  const assignees = (await repo.listAssignees([taskId])).get(taskId) ?? [];
   const keys = await withTransaction((tx) => repo.deleteTask(taskId, tx));
   await Promise.all(
     keys.map((key) =>
@@ -240,5 +329,5 @@ export async function deleteTask(taskId: number): Promise<void> {
         .catch((err: unknown) => logger.warn({ err, key }, 'Failed to delete attachment file')),
     ),
   );
-  realtime.tasksChanged([{ ...toTaskSummaryWithAssignee(task), deleted: true }]);
+  realtime.tasksChanged([{ ...toTaskSummaryWithAssignee(task, assignees), deleted: true }]);
 }

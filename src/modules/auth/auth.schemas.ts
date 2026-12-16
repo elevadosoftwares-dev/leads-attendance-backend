@@ -27,7 +27,13 @@ export const resetPasswordBody = z.object({
   newPassword,
 });
 
-export const signupBody = z.object({ name: personName, email: emailSchema, password: newPassword });
+export const signupBody = z.object({
+  name: personName,
+  email: emailSchema,
+  password: newPassword,
+  /** The office the new employee works at (GET /offices); the first office when omitted. */
+  officeId: z.number().int().positive().optional(),
+});
 
 export const changePasswordBody = z.object({
   currentPassword: z.string().min(1).max(128),

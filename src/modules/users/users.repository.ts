@@ -1,4 +1,5 @@
 import { createRequest, sql, type Queryable } from '../../db/pool';
+import { officeClause } from '../offices/office-scope';
 import type { Role } from '../auth/auth.types';
 
 export const USER_STATUSES = ['PENDING', 'ACTIVE', 'INACTIVE'] as const;
@@ -11,6 +12,7 @@ export interface UserRow {
   PasswordHash: string;
   Role: Role;
   OfficeId: number;
+  OfficeName: string;
   ShiftStart: Date;
   ShiftEnd: Date;
   IsActive: boolean;
@@ -18,8 +20,9 @@ export interface UserRow {
   CreatedUtc: Date;
 }
 
-const USER_COLUMNS =
-  'UserId, Name, Email, PasswordHash, Role, OfficeId, ShiftStart, ShiftEnd, IsActive, Status, CreatedUtc';
+const USER_COLUMNS = `UserId, Name, Email, PasswordHash, Role, OfficeId,
+  (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = Users.OfficeId) AS OfficeName,
+  ShiftStart, ShiftEnd, IsActive, Status, CreatedUtc`;
 
 export async function findUserByEmail(email: string): Promise<UserRow | null> {
   const request = await createRequest();
@@ -103,14 +106,19 @@ export async function insertUser(user: NewUser, db?: Queryable): Promise<number>
   return result.recordset[0]!.id;
 }
 
-export async function listUsersByStatus(status: UserStatus, role?: Role): Promise<UserRow[]> {
+/** Users with the given status whose home office is in `officeIds` (null = every office). */
+export async function listUsersByStatus(
+  status: UserStatus,
+  opts: { role?: Role; officeIds?: number[] | null } = {},
+): Promise<UserRow[]> {
   const request = await createRequest();
+  const offices = officeClause(request, 'OfficeId', opts.officeIds ?? null);
   const result = await request
     .input('status', sql.NVarChar(20), status)
-    .input('role', sql.NVarChar(20), role ?? null)
+    .input('role', sql.NVarChar(20), opts.role ?? null)
     .query<UserRow>(
       `SELECT ${USER_COLUMNS} FROM dbo.Users
-       WHERE Status = @status AND (@role IS NULL OR Role = @role)
+       WHERE Status = @status AND (@role IS NULL OR Role = @role) AND ${offices}
        ORDER BY Name`,
     );
   return result.recordset;
@@ -141,6 +149,7 @@ export async function setUserStatus(userId: number, status: UserStatus, db?: Que
 export interface UserChanges {
   name?: string;
   role?: Role;
+  officeId?: number;
   shiftStart?: string;
   shiftEnd?: string;
 }
@@ -151,12 +160,14 @@ export async function updateUser(userId: number, changes: UserChanges, db?: Quer
     .input('userId', sql.Int, userId)
     .input('name', sql.NVarChar(150), changes.name ?? null)
     .input('role', sql.NVarChar(20), changes.role ?? null)
+    .input('officeId', sql.Int, changes.officeId ?? null)
     .input('shiftStart', sql.VarChar(5), changes.shiftStart ?? null)
     .input('shiftEnd', sql.VarChar(5), changes.shiftEnd ?? null)
     .query(
       `UPDATE dbo.Users
        SET Name = COALESCE(@name, Name),
            Role = COALESCE(@role, Role),
+           OfficeId = COALESCE(@officeId, OfficeId),
            ShiftStart = COALESCE(CAST(@shiftStart AS TIME(0)), ShiftStart),
            ShiftEnd = COALESCE(CAST(@shiftEnd AS TIME(0)), ShiftEnd),
            UpdatedUtc = SYSUTCDATETIME()
@@ -168,12 +179,19 @@ export async function updateUser(userId: number, changes: UserChanges, db?: Quer
 export async function deletePendingUser(userId: number, db?: Queryable): Promise<boolean> {
   const request = await createRequest(db);
   const result = await request.input('userId', sql.Int, userId).query(
-    `DELETE FROM dbo.PasswordResets WHERE UserId = @userId;
-     DELETE FROM dbo.RefreshTokens WHERE UserId = @userId;
-     DELETE FROM dbo.DeviceTokens WHERE UserId = @userId;
-     DELETE FROM dbo.Users WHERE UserId = @userId AND Status = N'PENDING';`,
+    // Only a pending account is removed; anyone else keeps their sessions and devices.
+    `IF EXISTS (SELECT 1 FROM dbo.Users WHERE UserId = @userId AND Status = N'PENDING')
+     BEGIN
+       DELETE FROM dbo.PasswordResets WHERE UserId = @userId;
+       DELETE FROM dbo.RefreshTokens WHERE UserId = @userId;
+       DELETE FROM dbo.DeviceTokens WHERE UserId = @userId;
+       DELETE FROM dbo.Notifications WHERE UserId = @userId;
+       DELETE FROM dbo.Users WHERE UserId = @userId AND Status = N'PENDING';
+       SELECT CAST(1 AS BIT) AS deleted;
+     END
+     ELSE SELECT CAST(0 AS BIT) AS deleted;`,
   );
-  return result.rowsAffected.at(-1) === 1;
+  return result.recordset[0]?.deleted === true;
 }
 
 /** Cheap per-request check: the current role and whether the account may still be used. */

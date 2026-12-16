@@ -221,6 +221,8 @@ describe('POST /admin/users', () => {
       shiftStart: '09:00',
       shiftEnd: '18:00',
       createdUtc: expect.stringMatching(/Z$/),
+      office: { id: officeId, name: 'LEADS Office Geofence' },
+      linkedOffices: [],
     });
     const session = await login('grace.ong@leads-ndt.com', NEW_PASSWORD);
     expect(session.status).toBe(200);

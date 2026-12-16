@@ -11,6 +11,7 @@ import {
   elapsedMinutes,
   isoUtc,
   monthRange,
+  addDaysToWorkDate,
   nextWorkDate,
   nowUtc,
   toLocalTime,
@@ -18,17 +19,23 @@ import {
   todayWorkDate,
 } from '../../utils/time';
 import {
+  findOffice,
   findOfficeForUser,
+  listClockInOffices,
   toOfficeDto,
   type OfficeDto,
   type OfficeRow,
 } from '../offices/offices.repository';
 import { toTaskSummary, toTaskSummaryWithAssignee } from '../tasks/tasks.mapper';
+import { listLiveRows } from '../admin/admin.repository';
+import { holidayCalendar } from '../holidays/holiday-calendar';
+import { listHolidays } from '../holidays/holidays.repository';
+import { listWorkingWeekends } from '../holidays/working-weekends.repository';
 import { approvedLeavesInRange } from '../leaves/leaves.service';
 import * as tasksRepo from '../tasks/tasks.repository';
 import type { TaskSummary } from '../tasks/tasks.types';
 import { findUserById } from '../users/users.repository';
-import { toAttendanceDto, type AttendanceDto } from './attendance.mapper';
+import { correctionOf, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
 import * as repo from './attendance.repository';
 import type { ClockInInput, ClockOutInput } from './attendance.schemas';
 
@@ -62,12 +69,15 @@ function assertNotMocked(input: { isMocked: boolean }): void {
   }
 }
 
-function assertAccuracy(input: { accuracy: number }): void {
-  if (input.accuracy > env.MAX_GPS_ACCURACY_METERS) {
-    throw new AppError(422, 'LOW_ACCURACY', 'GPS accuracy is too low. Move to an open area and try again.', {
-      accuracy: input.accuracy,
-      maxAccuracy: env.MAX_GPS_ACCURACY_METERS,
-    });
+/** Each office sets the worst GPS accuracy it accepts (50 m unless the super admin changed it). */
+function assertAccuracy(input: { accuracy: number }, office: OfficeRow): void {
+  if (input.accuracy > office.MaxAccuracyMeters) {
+    throw new AppError(
+      422,
+      'LOW_ACCURACY',
+      `GPS accuracy is too low (±${Math.round(input.accuracy)} m, needs ±${office.MaxAccuracyMeters} m or better). Move near a window or door and try again.`,
+      { accuracy: input.accuracy, maxAccuracy: office.MaxAccuracyMeters },
+    );
   }
 }
 
@@ -83,10 +93,38 @@ function assertInsideGeofence(distance: number, office: OfficeRow): void {
 /** Order matters: mocked location, then accuracy, then distance. */
 export function validateGeofenceFix(input: ClockInInput, office: OfficeRow): number {
   assertNotMocked(input);
-  assertAccuracy(input);
+  assertAccuracy(input, office);
   const distance = distanceToOffice(input, office);
   assertInsideGeofence(distance, office);
   return distance;
+}
+
+/**
+ * The office to clock in at: among the offices the employee may use (home office and linked offices), the one
+ * whose geofence the fix is inside, closest first. When it is inside none, the error names the nearest one.
+ */
+export function pickClockInOffice(
+  input: ClockInInput,
+  offices: OfficeRow[],
+): { office: OfficeRow; distance: number } {
+  if (offices.length === 0) throw AppError.notFound('No active office is assigned to your account');
+  assertNotMocked(input);
+  const ranked = offices
+    .map((office) => ({ office, distance: distanceToOffice(input, office) }))
+    .sort((a, b) => a.distance - b.distance);
+  // Accuracy is judged by the office the fix would count for: the closest one whose geofence it is
+  // inside, else the nearest. It is checked before distance, as a rough fix can't place anyone.
+  const inside = ranked.filter((r) => r.distance <= r.office.RadiusMeters);
+  const accepted = inside.find((r) => input.accuracy <= r.office.MaxAccuracyMeters);
+  if (accepted) return accepted;
+  const nearest = ranked[0]!;
+  assertAccuracy(input, (inside[0] ?? nearest).office);
+  throw new AppError(422, 'OUTSIDE_GEOFENCE', 'You are outside the office geofence', {
+    distanceMeters: Math.round(nearest.distance),
+    radiusMeters: nearest.office.RadiusMeters,
+    officeId: nearest.office.OfficeId,
+    officeName: nearest.office.Name,
+  });
 }
 
 async function attendanceStatus(userId: number, today: string) {
@@ -99,21 +137,43 @@ async function attendanceStatus(userId: number, today: string) {
 
 export interface TodayView {
   date: string;
+  /** The home office. */
   office: OfficeDto;
+  /** Every office the employee may clock in at (home office first). */
+  offices: OfficeDto[];
   attendance: { status: AttendanceStatus; record: AttendanceDto | null };
   tasks: { total: number; completed: number; preview: TaskSummary[] };
+  /** Today's holiday for the employee's office, if any. */
+  holiday: string | null;
+  /** Today is a Saturday or Sunday off for the employee's office (false when it was made a working day). */
+  weekendOff: boolean;
+  /** Approved leave covering today: `halfDay` is AM/PM for a half day, null for the whole day. */
+  leave: { halfDay: 'AM' | 'PM' | null } | null;
+}
+
+/** Holiday and leave for one employee on a date. */
+async function dayContext(userId: number, date: string) {
+  const [row] = await listLiveRows(date, { userId });
+  return {
+    holiday: row?.HolidayName ?? null,
+    weekendOff: row?.WeekendOff ?? false,
+    leave: row?.OnLeave ? { halfDay: row.LeaveHalfDay } : null,
+  };
 }
 
 export async function getToday(userId: number): Promise<TodayView> {
   const date = todayWorkDate();
-  const [office, attendance, tasks] = await Promise.all([
+  const [office, offices, attendance, tasks, context] = await Promise.all([
     requireOffice(userId),
+    listClockInOffices(userId),
     attendanceStatus(userId, date),
     tasksRepo.listTasksForAssigneeOnDate(userId, date),
+    dayContext(userId, date),
   ]);
   return {
     date,
     office: toOfficeDto(office),
+    offices: offices.map(toOfficeDto),
     attendance: {
       status: attendance.status,
       record: attendance.record ? toAttendanceDto(attendance.record) : null,
@@ -124,6 +184,7 @@ export async function getToday(userId: number): Promise<TodayView> {
       // Already ordered with unfinished tasks first.
       preview: tasks.slice(0, 3).map(toTaskSummary),
     },
+    ...context,
   };
 }
 
@@ -133,8 +194,7 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
 
   if (await repo.findOpenShift(userId)) throw alreadyClockedIn();
 
-  const office = await requireOffice(userId);
-  const distance = validateGeofenceFix(input, office);
+  const { office, distance } = pickClockInOffice(input, await listClockInOffices(userId));
 
   const now = nowUtc();
   const workDate = toWorkDate(now);
@@ -142,10 +202,16 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
     throw alreadyClockedIn('You have already completed a shift today');
   }
 
-  const isLate = computeIsLate(now, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes);
+  // Nobody is late on a holiday or a weekend day off, or when the morning was taken as a half day of leave.
+  const context = await dayContext(userId, workDate);
+  const isLate =
+    context.holiday === null &&
+    !context.weekendOff &&
+    context.leave?.halfDay !== 'AM' &&
+    computeIsLate(now, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes);
   let attendanceId: number;
   try {
-    attendanceId = await repo.insertGeofenceClockIn(userId, workDate, now, isLate, {
+    attendanceId = await repo.insertGeofenceClockIn(userId, office.OfficeId, workDate, now, isLate, {
       latitude: input.latitude,
       longitude: input.longitude,
       accuracy: input.accuracy,
@@ -188,13 +254,18 @@ export async function clockOut(
     const open = await repo.findOpenShift(userId, tx, { lock: true });
     if (!open) throw noOpenShift();
 
-    // Location is always recorded. Mocked and inaccurate fixes are always rejected;
-    // the geofence itself is only enforced when CLOCK_OUT_REQUIRES_GEOFENCE=true.
-    const office = await requireOffice(userId, tx);
+    // Location is always recorded and mocked fixes are always rejected. Accuracy and the geofence
+    // only matter when CLOCK_OUT_REQUIRES_GEOFENCE=true: otherwise a rough indoor fix is enough.
+    // Distance from the office the shift was clocked in at (the home office for older records).
+    const office =
+      (open.OfficeId !== null ? await findOffice(open.OfficeId, tx) : null) ??
+      (await requireOffice(userId, tx));
     assertNotMocked(input);
-    assertAccuracy(input);
     const distance = distanceToOffice(input, office);
-    if (env.CLOCK_OUT_REQUIRES_GEOFENCE) assertInsideGeofence(distance, office);
+    if (env.CLOCK_OUT_REQUIRES_GEOFENCE) {
+      assertAccuracy(input, office);
+      assertInsideGeofence(distance, office);
+    }
 
     const reportId = await repo.insertDailyReport(
       {
@@ -210,15 +281,17 @@ export async function clockOut(
 
     if (carryOverIds.length > 0) {
       const shiftDate = fromDateColumn(open.WorkDate);
-      const tasks = await tasksRepo.lockTasksByIds(carryOverIds, tx);
-      const found = new Map(tasks.map((t) => [t.TaskId, t]));
-      const missing = carryOverIds.filter((id) => !found.has(id));
+      // Every assignment of these tasks; only the employee's own part is carried over.
+      const assignments = await tasksRepo.lockAssignmentsByIds(carryOverIds, tx);
+      const existing = new Set(assignments.map((a) => a.TaskId));
+      const missing = carryOverIds.filter((id) => !existing.has(id));
       if (missing.length > 0) {
         throw AppError.validation('Some tasks to carry over do not exist', {
           fields: [{ field: 'carryOverTaskIds', message: `unknown task ids: ${missing.join(', ')}` }],
         });
       }
-      if (tasks.some((t) => t.AssigneeId !== userId)) {
+      const tasks = assignments.filter((a) => a.UserId === userId);
+      if (tasks.length !== carryOverIds.length) {
         throw AppError.forbidden('You can only carry over your own tasks');
       }
       const completed = tasks.filter((t) => t.Status === 'COMPLETED').map((t) => t.TaskId);
@@ -227,13 +300,13 @@ export async function clockOut(
           fields: [{ field: 'carryOverTaskIds', message: `already completed: ${completed.join(', ')}` }],
         });
       }
-      const nextDate = nextWorkDate(shiftDate);
+      const nextDate = await nextWorkingDay(shiftDate, (await findOfficeForUser(userId))?.OfficeId ?? null);
       for (const task of tasks) {
         // Same local time of day, on the next work day (never earlier than the current due date).
         const currentDue = fromDateColumn(task.DueWorkDate);
         const dueDate = currentDue > nextDate ? currentDue : nextDate;
         const dueUtc = combineWorkDateAndTime(dueDate, toLocalTime(task.DueUtc));
-        await tasksRepo.carryOverTask(task.TaskId, dueUtc, dueDate, tx);
+        await tasksRepo.carryOverTask(task.TaskId, userId, dueUtc, dueDate, tx);
       }
     }
 
@@ -255,17 +328,38 @@ export async function clockOut(
   realtime.attendanceChanged(userId);
   if (carryOverIds.length > 0) {
     const rows = await Promise.all(carryOverIds.map((id) => tasksRepo.findTaskById(id)));
-    realtime.tasksChanged(rows.filter((r) => r !== null).map(toTaskSummaryWithAssignee));
+    const assignees = await tasksRepo.listAssignees(carryOverIds);
+    realtime.tasksChanged(
+      rows.filter((r) => r !== null).map((r) => toTaskSummaryWithAssignee(r, assignees.get(r.TaskId) ?? [])),
+    );
   }
   return { attendance: toAttendanceDto(record!), reportId };
 }
 
+/**
+ * The next working day after `date` for the office: skips Saturdays and Sundays off and holidays (the plain next
+ * weekday if nothing is found within three weeks).
+ */
+async function nextWorkingDay(date: string, officeId: number | null): Promise<string> {
+  const from = addDaysToWorkDate(date, 1);
+  const to = addDaysToWorkDate(date, 21);
+  const calendar = await holidayCalendar(from, to);
+  for (let d = from; d <= to; d = addDaysToWorkDate(d, 1)) {
+    if (calendar.isWorkingDay(d, officeId)) return d;
+  }
+  return nextWorkDate(date);
+}
+
 export async function getHistory(userId: number, month: string = currentMonth()) {
   const { from, to } = monthRange(month);
-  const [rows, taskCounts, leaves] = await Promise.all([
+  const office = await findOfficeForUser(userId);
+  const officeIds = office ? [office.OfficeId] : [];
+  const [rows, taskCounts, leaves, holidays, workingWeekends] = await Promise.all([
     repo.listHistory(userId, from, to),
     tasksRepo.taskCountsInRange(userId, from, to),
     approvedLeavesInRange(userId, from, to),
+    listHolidays(from, to, officeIds),
+    listWorkingWeekends(from, to, officeIds),
   ]);
   const closed = rows.filter((r) => r.DurationMinutes !== null);
   const avgMinutes =
@@ -277,15 +371,31 @@ export async function getHistory(userId: number, month: string = currentMonth())
     month,
     stats: { avgMinutes, taskCompletionRate: percent(taskCounts.completed, taskCounts.total) },
     days: rows.map((r) => ({
+      id: r.AttendanceId,
       workDate: fromDateColumn(r.WorkDate),
       clockInUtc: isoUtc(r.ClockInUtc),
       clockOutUtc: isoUtc(r.ClockOutUtc),
       durationMinutes: r.DurationMinutes,
       method: r.Method,
       isLate: r.IsLate,
+      office: r.OfficeId !== null && r.OfficeName !== null ? { id: r.OfficeId, name: r.OfficeName } : null,
       tasksCompleted: r.TasksCompleted,
       tasksTotal: r.TasksTotal,
+      manualReason: r.ManualReason,
+      correction: correctionOf(r),
     })),
-    leaves: leaves.map((l) => ({ id: l.id, fromDate: l.fromDate, toDate: l.toDate, reason: l.reason })),
+    leaves: leaves.map((l) => ({
+      id: l.id,
+      fromDate: l.fromDate,
+      toDate: l.toDate,
+      reason: l.reason,
+      leaveType: l.leaveType,
+      halfDay: l.halfDay,
+      leaveDays: l.leaveDays,
+    })),
+    /** Holidays for the employee's office in the month. */
+    holidays: holidays.map((h) => ({ date: fromDateColumn(h.HolidayDate), name: h.Name })),
+    /** Saturdays and Sundays in the month that are working days for the employee's office. */
+    workingWeekends: [...new Set(workingWeekends.map((w) => fromDateColumn(w.WorkDate)))],
   };
 }

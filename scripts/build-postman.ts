@@ -28,7 +28,7 @@ import {
   createUser,
 } from '../tests/helpers';
 
-type Method = 'get' | 'post' | 'patch' | 'delete';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 type Who = 'public' | 'employee' | 'admin' | 'superAdmin' | 'anyone';
 
 interface Call {
@@ -71,13 +71,22 @@ const FOLDERS: Array<[string, string]> = [
   ['Admin: announcements', 'Publish and manage announcements. ADMIN or SUPER_ADMIN.'],
   ['Admin: attendance, reports and leaves', 'Corrections, daily reports and leave. ADMIN or SUPER_ADMIN.'],
   [
+    'Admin: leave types and holidays',
+    'Leave types with yearly allowances (super admin changes them) and holidays for every office or one office.',
+  ],
+  [
     'Admin: users',
     'Accounts. Admins manage EMPLOYEE accounts; only the SUPER_ADMIN manages admins and sets shift times.',
   ],
   [
-    'Super admin: office settings',
-    'Office name, address, location, geofence radius, default shift start and end, late grace minutes and timezone. ' +
-      'Any admin can read them; only the SUPER_ADMIN can change them.',
+    'Offices and company',
+    'Offices (location, geofence radius, default shift, late grace minutes) and the company timezone. ' +
+      'Admins read the offices they manage; only the SUPER_ADMIN adds, changes, retires or restores them.',
+  ],
+  ['Admin: teams', 'Named groups of employees, so a task can be given to all of them at once.'],
+  [
+    'Super admin: office settings (older apps)',
+    "The caller's home office. Kept for older apps; use the Offices requests instead.",
   ],
   ['Sign out', 'End the session.'],
 ];
@@ -730,11 +739,10 @@ async function main() {
     body: {
       title: 'Magnetic particle inspection, engine mount',
       description: 'Use the portable yoke. Record indications on form NDT-07.',
-      assigneeId: john.id,
+      assigneeIds: [john.id],
       priority: 'MEDIUM',
       dueDate: today,
       dueTime: '17:00',
-      notify: true,
     },
     expect: 201,
   });
@@ -867,7 +875,7 @@ async function main() {
     auth: 'employee',
     expect: 403,
   });
-  await exec({
+  const manualRecord = await exec({
     op: 'adminAddManualAttendance',
     folder: 'Admin: attendance, reports and leaves',
     name: 'Add manual attendance',
@@ -893,8 +901,75 @@ async function main() {
     auth: 'admin',
     expect: 200,
   });
-  const leaveFrom = addDaysToWorkDate(today, 14);
   await exec({
+    op: 'adminGetAttendance',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Get an attendance record',
+    method: 'get',
+    path: '/admin/attendance/:id',
+    params: { id: manualRecord.data.id },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminCorrectAttendance',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Correct clock-in and clock-out',
+    method: 'patch',
+    path: '/admin/attendance/:id',
+    params: { id: manualRecord.data.id },
+    auth: 'admin',
+    body: {
+      clockInUtc: combineWorkDateAndTime(yesterday, '08:58').toISOString().replace('.000', ''),
+      clockOutUtc: combineWorkDateAndTime(yesterday, '18:10').toISOString().replace('.000', ''),
+      reason: 'Times confirmed from the gate log',
+    },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminCorrectAttendance',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Clock-in on another day',
+    exampleFor: 'Correct clock-in and clock-out',
+    method: 'patch',
+    path: '/admin/attendance/:id',
+    params: { id: manualRecord.data.id },
+    auth: 'admin',
+    body: {
+      clockInUtc: combineWorkDateAndTime(today, '08:00').toISOString().replace('.000', ''),
+      reason: 'Wrong day',
+    },
+    expect: 400,
+  });
+  for (const [op, kind, name] of [
+    ['adminAttendanceReport', 'attendance', 'Attendance report'],
+    ['adminTaskReport', 'tasks', 'Task report'],
+    ['adminLeaveReport', 'leaves', 'Leave report'],
+  ] as const) {
+    await exec({
+      op,
+      folder: 'Admin: attendance, reports and leaves',
+      name,
+      method: 'get',
+      path: `/admin/reports/${kind}`,
+      query: { from: `${today.slice(0, 7)}-01`, to: today },
+      auth: 'admin',
+      expect: 200,
+    });
+  }
+  await exec({
+    op: 'adminDeleteAttendance',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Delete an attendance record',
+    method: 'delete',
+    path: '/admin/attendance/:id',
+    params: { id: manualRecord.data.id },
+    auth: 'admin',
+    body: { reason: 'Entered for the wrong person' },
+    expect: 200,
+  });
+  const leaveFrom = addDaysToWorkDate(today, 14);
+  const recorded = await exec({
     op: 'adminCreateLeave',
     folder: 'Admin: attendance, reports and leaves',
     name: 'Record leave',
@@ -919,6 +994,157 @@ async function main() {
     auth: 'admin',
     expect: 200,
   });
+  await exec({
+    op: 'adminUpdateLeave',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Change leave dates',
+    method: 'patch',
+    path: '/admin/leaves/:id',
+    params: { id: recorded.data.id },
+    auth: 'admin',
+    body: { toDate: addDaysToWorkDate(leaveFrom, 4), reason: 'Annual leave (extended)' },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminListLeaveTypes',
+    folder: 'Admin: leave types and holidays',
+    name: 'Leave types',
+    method: 'get',
+    path: '/admin/leave-types',
+    auth: 'admin',
+    expect: 200,
+  });
+  const leaveType = await exec({
+    op: 'adminCreateLeaveType',
+    folder: 'Admin: leave types and holidays',
+    name: 'Add a leave type',
+    method: 'post',
+    path: '/admin/leave-types',
+    auth: 'superAdmin',
+    body: { name: 'Bereavement Leave', code: 'BL', annualDays: 3, isPaid: true },
+    expect: 201,
+  });
+  await exec({
+    op: 'adminUpdateLeaveType',
+    folder: 'Admin: leave types and holidays',
+    name: 'Change a leave type’s yearly days',
+    method: 'patch',
+    path: '/admin/leave-types/:id',
+    params: { id: leaveType.data.id },
+    auth: 'superAdmin',
+    body: { annualDays: 5 },
+    expect: 200,
+  });
+  const holiday = await exec({
+    op: 'adminCreateHoliday',
+    folder: 'Admin: leave types and holidays',
+    name: 'Add a holiday for every office',
+    method: 'post',
+    path: '/admin/holidays',
+    auth: 'superAdmin',
+    body: { date: addDaysToWorkDate(today, 40), name: 'Company Foundation Day' },
+    expect: 201,
+  });
+  await exec({
+    op: 'adminListHolidays',
+    folder: 'Admin: leave types and holidays',
+    name: 'Holidays this year',
+    method: 'get',
+    path: '/admin/holidays',
+    query: { year: Number(addDaysToWorkDate(today, 40).slice(0, 4)) },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminUpdateHoliday',
+    folder: 'Admin: leave types and holidays',
+    name: 'Rename a holiday',
+    method: 'patch',
+    path: '/admin/holidays/:id',
+    params: { id: holiday.data.id },
+    auth: 'superAdmin',
+    body: { name: 'Founders’ Day' },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminLeaveBalance',
+    folder: 'Admin: leave types and holidays',
+    name: 'An employee’s leave balance',
+    method: 'get',
+    path: '/admin/users/:id/leave-balance',
+    params: { id: john.id },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'myLeaveTypes',
+    folder: 'Leave (employee)',
+    name: 'Leave types I can choose',
+    method: 'get',
+    path: '/me/leave-types',
+    auth: 'employee',
+    expect: 200,
+  });
+  await exec({
+    op: 'myLeaveBalance',
+    folder: 'Leave (employee)',
+    name: 'My leave balance',
+    method: 'get',
+    path: '/me/leave-balance',
+    auth: 'employee',
+    expect: 200,
+  });
+  await exec({
+    op: 'myHolidays',
+    folder: 'Leave (employee)',
+    name: 'My office’s holidays',
+    method: 'get',
+    path: '/me/holidays',
+    auth: 'employee',
+    expect: 200,
+  });
+  const calendarMonth = addDaysToWorkDate(today, 40).slice(0, 7);
+  let saturday = `${calendarMonth}-01`;
+  while (new Date(`${saturday}T00:00:00Z`).getUTCDay() !== 6) saturday = addDaysToWorkDate(saturday, 1);
+  await exec({
+    op: 'adminWorkCalendar',
+    folder: 'Admin: leave types and holidays',
+    name: 'A month’s Saturdays, Sundays and holidays',
+    method: 'get',
+    path: '/admin/calendar',
+    query: { month: calendarMonth },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminSaveWorkingWeekends',
+    folder: 'Admin: leave types and holidays',
+    name: 'Make a Saturday a working day',
+    method: 'put',
+    path: '/admin/calendar/working-weekends',
+    auth: 'superAdmin',
+    body: { month: calendarMonth, officeId: null, workingDates: [saturday] },
+    expect: 200,
+  });
+  await exec({
+    op: 'myWorkingWeekends',
+    folder: 'Leave (employee)',
+    name: 'Saturdays and Sundays my office works',
+    method: 'get',
+    path: '/me/working-weekends',
+    auth: 'employee',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminDeleteHoliday',
+    folder: 'Admin: leave types and holidays',
+    name: 'Remove a holiday',
+    method: 'delete',
+    path: '/admin/holidays/:id',
+    params: { id: holiday.data.id },
+    auth: 'superAdmin',
+    expect: 200,
+  });
   const requestFrom = addDaysToWorkDate(today, 21);
   const requested = await exec({
     op: 'requestLeave',
@@ -940,6 +1166,7 @@ async function main() {
     body: {
       fromDate: addDaysToWorkDate(requestFrom, 7),
       toDate: addDaysToWorkDate(requestFrom, 7),
+      halfDay: 'AM',
       reason: 'Doctor',
     },
     expect: 201,
@@ -957,6 +1184,17 @@ async function main() {
       reason: 'Errands',
     },
     expect: 201,
+  });
+  await exec({
+    op: 'updateMyLeave',
+    folder: 'Leave (employee)',
+    name: 'Change my request',
+    method: 'patch',
+    path: '/me/leaves/:id',
+    params: { id: requested.data.id },
+    auth: 'employee',
+    body: { reason: 'Family function (sister’s wedding)' },
+    expect: 200,
   });
   await exec({
     op: 'listMyLeaves',
@@ -1180,10 +1418,256 @@ async function main() {
     expect: 200,
   });
 
-  // Super admin: office
+  // Offices and company
+  await exec({
+    op: 'listPublicOffices',
+    folder: 'Offices and company',
+    name: 'Office names (sign-up)',
+    method: 'get',
+    path: '/offices',
+    auth: 'public',
+    expect: 200,
+  });
+  const branch = await exec({
+    op: 'superAdminCreateOffice',
+    folder: 'Offices and company',
+    name: 'Add office',
+    method: 'post',
+    path: '/admin/offices',
+    auth: 'superAdmin',
+    body: {
+      name: 'LEADS Seletar Hangar',
+      address: '1 Seletar Aerospace Drive, Singapore',
+      latitude: 1.4167,
+      longitude: 103.8667,
+      radiusMeters: 200,
+      defaultShiftStart: '08:00',
+      defaultShiftEnd: '17:00',
+      lateGraceMinutes: 10,
+    },
+    expect: 201,
+  });
+  await exec({
+    op: 'superAdminCreateOffice',
+    folder: 'Offices and company',
+    name: 'Admin token (not allowed)',
+    exampleFor: 'Add office',
+    method: 'post',
+    path: '/admin/offices',
+    auth: 'admin',
+    body: { name: 'X', address: 'X', latitude: 1, longitude: 103, radiusMeters: 100 },
+    expect: 403,
+  });
+  await exec({
+    op: 'adminListOffices',
+    folder: 'Offices and company',
+    name: 'List offices',
+    method: 'get',
+    path: '/admin/offices',
+    query: { includeInactive: 'true' },
+    auth: 'superAdmin',
+    expect: 200,
+  });
   await exec({
     op: 'adminGetOffice',
-    folder: 'Super admin: office settings',
+    folder: 'Offices and company',
+    name: 'Get office',
+    method: 'get',
+    path: '/admin/offices/:id',
+    params: { id: officeId },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'superAdminUpdateOfficeById',
+    folder: 'Offices and company',
+    name: 'Update office',
+    method: 'patch',
+    path: '/admin/offices/:id',
+    params: { id: branch.data.id },
+    auth: 'superAdmin',
+    body: { radiusMeters: 250, lateGraceMinutes: 15 },
+    expect: 200,
+  });
+  await exec({
+    op: 'superAdminDeactivateOffice',
+    folder: 'Offices and company',
+    name: 'Retire office',
+    method: 'post',
+    path: '/admin/offices/:id/deactivate',
+    params: { id: branch.data.id },
+    auth: 'superAdmin',
+    expect: 200,
+  });
+  await exec({
+    op: 'superAdminDeactivateOffice',
+    folder: 'Offices and company',
+    name: 'People still based there',
+    exampleFor: 'Retire office',
+    method: 'post',
+    path: '/admin/offices/:id/deactivate',
+    params: { id: officeId },
+    auth: 'superAdmin',
+    expect: 409,
+  });
+  await exec({
+    op: 'superAdminReactivateOffice',
+    folder: 'Offices and company',
+    name: 'Restore office',
+    method: 'post',
+    path: '/admin/offices/:id/reactivate',
+    params: { id: branch.data.id },
+    auth: 'superAdmin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminGetCompany',
+    folder: 'Offices and company',
+    name: 'Company settings',
+    method: 'get',
+    path: '/admin/company',
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'superAdminUpdateCompany',
+    folder: 'Offices and company',
+    name: 'Change company timezone',
+    method: 'patch',
+    path: '/admin/company',
+    auth: 'superAdmin',
+    body: { timezone: 'Asia/Singapore' },
+    expect: 200,
+  });
+
+  // Admin: teams
+  const team = await exec({
+    op: 'adminCreateTeam',
+    folder: 'Admin: teams',
+    name: 'Create team',
+    method: 'post',
+    path: '/admin/teams',
+    auth: 'admin',
+    body: { name: 'NDT Field Crew', officeId, memberIds: [mark.id, john.id] },
+    expect: 201,
+  });
+  await exec({
+    op: 'adminListTeams',
+    folder: 'Admin: teams',
+    name: 'List teams',
+    method: 'get',
+    path: '/admin/teams',
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminGetTeam',
+    folder: 'Admin: teams',
+    name: 'Get team',
+    method: 'get',
+    path: '/admin/teams/:id',
+    params: { id: team.data.id },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminUpdateTeam',
+    folder: 'Admin: teams',
+    name: 'Update team',
+    method: 'patch',
+    path: '/admin/teams/:id',
+    params: { id: team.data.id },
+    auth: 'admin',
+    body: { name: 'NDT Field Crew A', memberIds: [mark.id, john.id, sarah.id] },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminCreateTask',
+    folder: 'Admin: tasks',
+    name: 'Assign to a team and one more person',
+    exampleFor: 'Create task',
+    method: 'post',
+    path: '/admin/tasks',
+    auth: 'admin',
+    body: {
+      title: 'Quarterly calibration, UT flaw detectors',
+      teamId: team.data.id,
+      assigneeIds: [sarah.id],
+      priority: 'HIGH',
+      dueDate: today,
+      dueTime: '18:00',
+    },
+    expect: 201,
+  });
+  await exec({
+    op: 'adminDeleteTeam',
+    folder: 'Admin: teams',
+    name: 'Delete team',
+    method: 'delete',
+    path: '/admin/teams/:id',
+    params: { id: team.data.id },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminGetUserAttendance',
+    folder: 'Admin: users',
+    name: "A person's attendance history",
+    method: 'get',
+    path: '/admin/users/:id/attendance',
+    params: { id: sarah.id },
+    query: { month: today.slice(0, 7) },
+    auth: 'admin',
+    expect: 200,
+  });
+
+  // Notifications (the leave requests above were sent to the admin's inbox; let those writes land)
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const inboxPage = await exec({
+    op: 'listMyNotifications',
+    folder: 'Me',
+    name: 'My notifications',
+    method: 'get',
+    path: '/me/notifications',
+    query: { pageSize: '5' },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'myUnreadNotificationCount',
+    folder: 'Me',
+    name: 'Unread notification count',
+    method: 'get',
+    path: '/me/notifications/unread-count',
+    auth: 'admin',
+    expect: 200,
+  });
+  const firstNotification = inboxPage.data.items[0]?.id as number | undefined;
+  await exec({
+    op: 'markMyNotificationsRead',
+    folder: 'Me',
+    name: 'Mark notifications read',
+    method: 'post',
+    path: '/me/notifications/read',
+    auth: 'admin',
+    body: firstNotification ? { ids: [firstNotification] } : {},
+    expect: 200,
+  });
+  await exec({
+    op: 'deleteMyNotification',
+    folder: 'Me',
+    name: 'Delete a notification',
+    method: 'delete',
+    path: '/me/notifications/:id',
+    params: { id: firstNotification ?? 999999 },
+    auth: 'admin',
+    expect: firstNotification ? 200 : 404,
+  });
+
+  // Super admin: office (older apps)
+  await exec({
+    op: 'adminGetOwnOffice',
+    folder: 'Super admin: office settings (older apps)',
     name: 'Office settings',
     method: 'get',
     path: '/admin/office',
@@ -1192,7 +1676,7 @@ async function main() {
   });
   await exec({
     op: 'superAdminUpdateOffice',
-    folder: 'Super admin: office settings',
+    folder: 'Super admin: office settings (older apps)',
     name: 'Update office settings',
     method: 'patch',
     path: '/admin/office',
@@ -1212,8 +1696,8 @@ async function main() {
   });
   await exec({
     op: 'superAdminUpdateOffice',
-    folder: 'Super admin: office settings',
-    name: 'Admin token (not allowed)',
+    folder: 'Super admin: office settings (older apps)',
+    name: 'Admin token (office settings)',
     exampleFor: 'Update office settings',
     method: 'patch',
     path: '/admin/office',

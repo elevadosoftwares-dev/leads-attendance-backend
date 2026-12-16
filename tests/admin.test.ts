@@ -89,6 +89,10 @@ describe('GET /admin/attendance/live', () => {
       clockInUtc: expect.stringMatching(/Z$/),
       clockOutUtc: null,
       isLate: false,
+      office: { id: officeId, name: 'LEADS Office Geofence' },
+      shiftOffice: { id: officeId, name: 'LEADS Office Geofence' },
+      leaveHalfDay: null,
+      holiday: null,
     });
     // A late employee who has clocked out shows as clocked out, with both times.
     const davidRow = res.body.data.find((r: { user: { id: number } }) => r.user.id === david.id);
@@ -136,6 +140,9 @@ describe('GET /admin/overview', () => {
       clockedOut: 1,
       late: { count: 2, names: ['David Ng', 'Sarah Lee'] },
       onLeave: 1,
+      onHoliday: 0,
+      onWeekend: 0,
+      holiday: null,
       taskCompletionPct: 25,
       taskCompletionDeltaPct: -25,
     });
@@ -175,6 +182,8 @@ describe('GET /admin/users', () => {
       shiftStart: '09:00',
       shiftEnd: '18:00',
       createdUtc: expect.stringMatching(/Z$/),
+      office: { id: officeId, name: 'LEADS Office Geofence' },
+      linkedOffices: [],
     });
     expect((await request(app).get('/api/v1/admin/users?role=BOSS').set(auth(admin))).status).toBe(400);
   });
@@ -206,6 +215,9 @@ describe('POST /admin/attendance/manual', () => {
       method: 'MANUAL',
       isLate: false,
       clockInDistanceMeters: null,
+      office: { id: officeId, name: 'LEADS Office Geofence' },
+      manualReason: 'Phone battery died',
+      correction: null,
     });
     expect(await scalar<number>('SELECT CreatedBy FROM dbo.Attendance')).toBe(admin.id);
     expect(await scalar<string>('SELECT ManualReason FROM dbo.Attendance')).toBe('Phone battery died');
@@ -322,12 +334,48 @@ describe('Socket.IO /admin namespace', () => {
     }
   });
 
-  it('emits attendance:updated and overview:updated after a clock-in, and task:updated after task changes', async () => {
+  it('sends office events only to admins of that office; the company overview only to the super admin', async () => {
+    const { url, close } = await startServer();
+    const otherOffice = await createOffice({ name: 'Other Office', lat: 1.4, lng: 103.9 });
+    const otherAdmin = await createUser(otherOffice, { role: 'ADMIN', name: 'Other Admin' });
+    const boss = await createUser(otherOffice, { role: 'SUPER_ADMIN', name: 'Boss' });
+    const mine = await connectAs(url, admin.token);
+    const other = await connectAs(url, otherAdmin.token);
+    const top = await connectAs(url, boss.token);
+    const leaked: string[] = [];
+    other.on('attendance:updated', () => leaked.push('attendance'));
+    other.on('overview:updated', () => leaked.push('overview'));
+    try {
+      const forMine = new Promise((resolve) => mine.once('attendance:updated', resolve));
+      const forTop = new Promise((resolve) => top.once('attendance:updated', resolve));
+      const changed = new Promise((resolve) => mine.once('overview:changed', resolve));
+      const otherChanged = new Promise((resolve) => other.once('overview:changed', resolve));
+      const overview = new Promise((resolve) => top.once('overview:updated', resolve));
+      await request(app)
+        .post('/api/v1/attendance/clock-in')
+        .set(auth(mark))
+        .send({ ...pointNorth(10), accuracy: 5, isMocked: false })
+        .expect(201);
+      await expect(forMine).resolves.toMatchObject({ user: { id: mark.id } });
+      await expect(forTop).resolves.toMatchObject({ user: { id: mark.id } });
+      await changed;
+      await otherChanged;
+      await expect(overview).resolves.toMatchObject({ inOffice: 1 });
+      expect(leaked).toEqual([]);
+    } finally {
+      mine.close();
+      other.close();
+      top.close();
+      await close();
+    }
+  });
+
+  it('emits attendance:updated and overview:changed after a clock-in, and task:updated after task changes', async () => {
     const { url, close } = await startServer();
     const socket = await connectAs(url, admin.token);
     try {
       const attendance = new Promise((resolve) => socket.once('attendance:updated', resolve));
-      const overview = new Promise((resolve) => socket.once('overview:updated', resolve));
+      const overview = new Promise((resolve) => socket.once('overview:changed', resolve));
       const res = await request(app)
         .post('/api/v1/attendance/clock-in')
         .set(auth(mark))
@@ -339,8 +387,14 @@ describe('Socket.IO /admin namespace', () => {
         clockInUtc: res.body.data.clockInUtc,
         clockOutUtc: null,
         isLate: expect.any(Boolean),
+        office: { id: officeId, name: 'LEADS Office Geofence' },
+        shiftOffice: { id: officeId, name: 'LEADS Office Geofence' },
+        leaveHalfDay: null,
+        holiday: null,
       });
-      expect(await overview).toMatchObject({ totalEmployees: 5, inOffice: 1 });
+      await overview;
+      const scoped = await request(app).get('/api/v1/admin/overview').set(auth(admin));
+      expect(scoped.body.data).toMatchObject({ totalEmployees: 5, inOffice: 1 });
 
       const taskEvent = new Promise((resolve) => socket.once('task:updated', resolve));
       const created = await request(app)
@@ -355,6 +409,18 @@ describe('Socket.IO /admin namespace', () => {
         dueUtc: created.body.data.dueUtc,
         attachmentCount: 0,
         assignee: { id: john.id, name: 'John Lim', initials: 'JL' },
+        assignees: [
+          {
+            id: john.id,
+            name: 'John Lim',
+            initials: 'JL',
+            status: 'TODO',
+            dueUtc: created.body.data.dueUtc,
+            completedUtc: null,
+          },
+        ],
+        team: null,
+        progress: { completed: 0, total: 1 },
       });
 
       const manualEvent = new Promise((resolve) => socket.once('attendance:updated', resolve));

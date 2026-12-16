@@ -5,17 +5,49 @@ import { logger } from '../utils/logger';
  * Pushes live updates to the `/admin` Socket.IO namespace.
  * Every emit is fire-and-forget: it never throws into, or delays, the request that triggered it.
  * Until `attachAdminNamespace` runs (e.g. in tests) every call is a no-op.
+ *
+ * Admins only hear about the offices they manage: each socket joins `office:<id>` for every office in its scope,
+ * or `offices:all` for the super admin. Attendance and task events go to the rooms of the offices involved.
+ * `overview:updated` carries the company-wide overview, so only `offices:all` gets it; the other sockets get
+ * `overview:changed` (no payload) and refetch their own scoped overview.
  */
 let adminNs: Namespace | null = null;
 
 export interface RealtimeBuilders {
   liveRow(userId: number): Promise<unknown | null>;
   overview(): Promise<unknown>;
+  /** Home offices of these users. */
+  officesOfUsers(userIds: number[]): Promise<number[]>;
+}
+
+type Ref = { id: number } | null | undefined;
+
+interface LiveRowShape {
+  office?: Ref;
+  shiftOffice?: Ref;
+}
+
+interface TaskShape {
+  assignees?: { id: number }[];
 }
 
 let builders: RealtimeBuilders | null = null;
 
 export const userRoom = (userId: number) => `user:${userId}`;
+export const ALL_OFFICES_ROOM = 'offices:all';
+export const officeRoom = (officeId: number) => `office:${officeId}`;
+
+/** The super admin room plus the rooms of these offices. */
+function roomsFor(officeIds: (number | undefined)[]): string[] {
+  const rooms = new Set([ALL_OFFICES_ROOM]);
+  for (const id of officeIds) if (id !== undefined) rooms.add(officeRoom(id));
+  return [...rooms];
+}
+
+async function emitOverview(ns: Namespace, b: RealtimeBuilders): Promise<void> {
+  ns.to(ALL_OFFICES_ROOM).emit('overview:updated', await b.overview());
+  ns.except(ALL_OFFICES_ROOM).emit('overview:changed');
+}
 
 export function attachAdminNamespace(ns: Namespace, payloadBuilders: RealtimeBuilders): void {
   adminNs = ns;
@@ -39,10 +71,10 @@ export const realtime = {
   attendanceChanged(...userIds: number[]): void {
     run('attendance', async (ns, b) => {
       for (const userId of userIds) {
-        const row = await b.liveRow(userId);
-        if (row) ns.emit('attendance:updated', row);
+        const row = (await b.liveRow(userId)) as LiveRowShape | null;
+        if (row) ns.to(roomsFor([row.office?.id, row.shiftOffice?.id])).emit('attendance:updated', row);
       }
-      ns.emit('overview:updated', await b.overview());
+      await emitOverview(ns, b);
     });
   },
 
@@ -60,6 +92,13 @@ export const realtime = {
     });
   },
 
+  /** A holiday was added, moved or removed: today's figures may have changed. */
+  holidaysChanged(): void {
+    run('holidays', async (ns, b) => {
+      await emitOverview(ns, b);
+    });
+  },
+
   /** Drops the dashboard connections of a user who lost admin access. */
   disconnectUser(userId: number): void {
     const ns = adminNs;
@@ -69,8 +108,11 @@ export const realtime = {
   /** Emits `task:updated` with TaskSummary + assignee for each task, then a fresh overview. */
   tasksChanged(tasks: unknown[]): void {
     run('tasks', async (ns, b) => {
-      for (const task of tasks) ns.emit('task:updated', task);
-      ns.emit('overview:updated', await b.overview());
+      for (const task of tasks) {
+        const assigneeIds = ((task as TaskShape).assignees ?? []).map((a) => a.id);
+        ns.to(roomsFor(await b.officesOfUsers(assigneeIds))).emit('task:updated', task);
+      }
+      await emitOverview(ns, b);
     });
   },
 };

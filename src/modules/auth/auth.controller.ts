@@ -8,7 +8,7 @@ export async function login(req: Request, res: Response) {
 }
 
 export async function signup(req: Request, res: Response) {
-  ok(res, await authService.signup(req.body.name, req.body.email, req.body.password), 201);
+  ok(res, await authService.signup(req.body.name, req.body.email, req.body.password, req.body.officeId), 201);
 }
 
 export async function refresh(req: Request, res: Response) {

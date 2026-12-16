@@ -44,9 +44,11 @@ describe('GET /admin/office', () => {
       latitude: OFFICE.lat,
       longitude: OFFICE.lng,
       radiusMeters: OFFICE.radius,
+      maxAccuracyMeters: 50,
       defaultShiftStart: '09:00',
       defaultShiftEnd: '18:00',
       lateGraceMinutes: 10,
+      isActive: true,
       timezone: 'Asia/Singapore',
       updatedUtc: expect.stringMatching(/Z$/),
     });
@@ -94,6 +96,19 @@ describe('PATCH /admin/office', () => {
         (r) => r.input('id', mark.id),
       ),
     ).toBe('08:30');
+  });
+
+  it('sets the GPS accuracy needed to clock in (50 m by default, 10 to 200 m)', async () => {
+    expect((await getOffice(admin)).body.data.maxAccuracyMeters).toBe(50);
+    const res = await patchOffice(superAdmin, { maxAccuracyMeters: 80 });
+    expect(res.status).toBe(200);
+    expect(res.body.data.maxAccuracyMeters).toBe(80);
+    for (const bad of [5, 500, 50.5]) {
+      expect((await patchOffice(superAdmin, { maxAccuracyMeters: bad })).status).toBe(400);
+    }
+    // Employees get it with their office, so the app knows when a fix is good enough.
+    const today = await request(app).get('/api/v1/me/today').set(auth(mark));
+    expect(today.body.data.office.maxAccuracyMeters).toBe(80);
   });
 
   it('can move every user to the new shift', async () => {
@@ -182,11 +197,7 @@ describe('company timezone', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.timezone).toBe('Asia/Kolkata');
     expect(companyTimezone()).toBe('Asia/Kolkata');
-    expect(
-      await scalar<string>('SELECT Timezone FROM dbo.Offices WHERE OfficeId = @id', (r) =>
-        r.input('id', officeId),
-      ),
-    ).toBe('Asia/Kolkata');
+    expect(await scalar<string>('SELECT Timezone FROM dbo.CompanySettings')).toBe('Asia/Kolkata');
     // Apps read it from the profile.
     const me = await request(app).get('/api/v1/me').set(auth(mark));
     expect(me.body.data.timezone).toBe('Asia/Kolkata');
@@ -214,8 +225,30 @@ describe('company timezone', () => {
     expect(companyTimezone()).toBe('Asia/Singapore');
   });
 
-  it('is loaded from the office at startup', async () => {
-    await scalar("UPDATE dbo.Offices SET Timezone = N'Asia/Dubai'; SELECT 1");
+  it('has its own company endpoint', async () => {
+    expect((await request(app).get('/api/v1/admin/company').set(auth(admin))).body.data).toEqual({
+      timezone: 'Asia/Singapore',
+    });
+    const forbidden = await request(app)
+      .patch('/api/v1/admin/company')
+      .set(auth(admin))
+      .send({ timezone: 'Asia/Tokyo' });
+    expect(forbidden.status).toBe(403);
+    const bad = await request(app)
+      .patch('/api/v1/admin/company')
+      .set(auth(superAdmin))
+      .send({ timezone: 'Mars/Base' });
+    expect(bad.status).toBe(400);
+    const res = await request(app)
+      .patch('/api/v1/admin/company')
+      .set(auth(superAdmin))
+      .send({ timezone: 'Asia/Tokyo' });
+    expect(res.body.data).toEqual({ timezone: 'Asia/Tokyo' });
+    expect(companyTimezone()).toBe('Asia/Tokyo');
+  });
+
+  it('is loaded from the company settings at startup', async () => {
+    await scalar("UPDATE dbo.CompanySettings SET Timezone = N'Asia/Dubai'; SELECT 1");
     expect(await loadCompanyTimezone()).toBe('Asia/Dubai');
   });
 });

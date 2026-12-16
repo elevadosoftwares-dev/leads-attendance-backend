@@ -22,8 +22,11 @@ info:
     (ADMIN or SUPER_ADMIN; other roles get a `connect_error` of `FORBIDDEN`, missing/invalid tokens `UNAUTHORIZED`).
     Server events:
     - `attendance:updated`: one `LiveAttendanceRow`
-    - `overview:updated`: an `Overview`
+    - `overview:updated`: the company-wide `Overview` (super admin only)
+    - `overview:changed`: no payload; sent to the other admins, who refetch `GET /admin/overview` for their offices
     - `task:updated`: a `TaskSummaryWithAssignee` (with `deleted: true` when the task was deleted)
+
+    Admins only receive `attendance:updated` and `task:updated` for the offices they manage.
     - `user:pending`: `{ id, name, email, status: PENDING }` when someone signs up
     - `leave:updated`: a `Leave` whenever one is recorded, requested, approved, rejected, cancelled or withdrawn
 
@@ -36,6 +39,12 @@ info:
       minutes, timezone), set anyone's `shiftStart` and `shiftEnd`, and create, promote, demote or remove admins. There is exactly one, created by
       `npm run seed`; it cannot be created, changed or removed through the API by anyone else.
     - When an admin attempts a super-admin-only action the API answers `403 FORBIDDEN`.
+
+    **Offices**: the company has one or more offices, each with its own geofence, default shift and late grace
+    minutes; the timezone is company-wide (`/admin/company`). Every user has a home office and may be allowed to
+    clock in at extra offices. The super admin manages every office. An admin manages their home office plus any
+    offices linked to them, and every `/admin` list, figure and action is limited to those offices (an
+    `officeId` query narrows it further). Anything outside them answers `403 FORBIDDEN`.
 
     **Accounts**: users are `PENDING` (signed up, awaiting approval), `ACTIVE`, or `INACTIVE` (removed).
     Removing or demoting a user takes effect immediately, including on access tokens already issued.
@@ -51,6 +60,8 @@ tags:
   - name: Files
   - name: Announcements
   - name: Admin
+  - name: Offices
+  - name: Teams
 
 security:
   - bearerAuth: []
@@ -152,6 +163,9 @@ paths:
                   maxLength: 128
                   description: At least one letter and one number.
                   example: 'Welcome123'
+                officeId:
+                  type: integer
+                  description: An active office from `GET /offices`. Defaults to the first office. Only admins of this office are notified.
       responses:
         '201':
           description: Sign-up received, waiting for approval
@@ -358,10 +372,14 @@ paths:
                   - properties:
                       data:
                         type: object
-                        required: [date, office, attendance, tasks]
+                        required: [date, office, offices, attendance, tasks, holiday, weekendOff, leave]
                         properties:
                           date: { $ref: '#/components/schemas/WorkDate' }
-                          office: { $ref: '#/components/schemas/Office' }
+                          office: { $ref: '#/components/schemas/Office', description: The home office. }
+                          offices:
+                            type: array
+                            description: Every active office the user may clock in at, home office first.
+                            items: { $ref: '#/components/schemas/Office' }
                           attendance:
                             type: object
                             required: [status, record]
@@ -382,6 +400,15 @@ paths:
                                 maxItems: 3
                                 description: Not-completed tasks first (IN_PROGRESS, then TODO/CARRIED_OVER by due time).
                                 items: { $ref: '#/components/schemas/TaskSummary' }
+                          holiday: { type: [string, 'null'], description: Today's holiday for your office. }
+                          weekendOff:
+                            type: boolean
+                            description: Today is a Saturday or Sunday off for your office (false when the super admin made it a working day).
+                          leave:
+                            type: [object, 'null']
+                            description: Approved leave covering today; `halfDay` AM/PM for a half day.
+                            properties:
+                              halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -402,7 +429,9 @@ paths:
       description: |
         Creates a `PENDING` leave from today onward; it counts once an admin approves it. Active admins get a
         `LEAVE_REQUEST` push and a `leave:updated` socket event. Ranges overlapping pending or approved leave are
-        rejected (`400 VALIDATION_ERROR`).
+        rejected (`400 VALIDATION_ERROR`), and so is leave that needs more days of its type than are left this
+        year once your other pending requests are counted (details: `available`, `needed`, `year`). Leave days
+        are working days for your office: weekends and holidays are free.
       requestBody:
         required: true
         content:
@@ -414,6 +443,13 @@ paths:
                 fromDate: { $ref: '#/components/schemas/WorkDate' }
                 toDate: { $ref: '#/components/schemas/WorkDate' }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                leaveTypeId:
+                  type: integer
+                  description: A leave type in use; left out, the first one (Casual Leave).
+                halfDay:
+                  type: [string, 'null']
+                  enum: [AM, PM, null]
+                  description: Morning or afternoon of a one-day leave (0.5 day).
       responses:
         '201': { $ref: '#/components/responses/LeaveCreated' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -441,8 +477,9 @@ paths:
       summary: Clock in from inside the office geofence (EMPLOYEE)
       description: |
         Validated server-side in this order: `MOCK_LOCATION` (isMocked=true), `LOW_ACCURACY`
-        (accuracy > MAX_GPS_ACCURACY_METERS), `OUTSIDE_GEOFENCE` (haversine distance to the user's office >
-        radius). Only one open shift and one shift per work date are allowed (`ALREADY_CLOCKED_IN`).
+        (accuracy worse than the office's maxAccuracyMeters, 50 m by default), `OUTSIDE_GEOFENCE` (outside the geofence of every office the user may
+        clock in at: the home office and linked offices; details name the nearest one). The shift is recorded at
+        the nearest office whose geofence contains the fix. Only one open shift and one shift per work date are allowed (`ALREADY_CLOCKED_IN`).
         Lateness is computed on the server: late when clock-in is strictly after work date + shift start +
         the office's `lateGraceMinutes` (Singapore time; set by the super admin).
       requestBody:
@@ -566,37 +603,7 @@ paths:
                 allOf:
                   - $ref: '#/components/schemas/SuccessEnvelope'
                   - properties:
-                      data:
-                        type: object
-                        required: [month, stats, days, leaves]
-                        properties:
-                          month: { type: string, example: '2026-10' }
-                          stats:
-                            type: object
-                            required: [avgMinutes, taskCompletionRate]
-                            properties:
-                              avgMinutes:
-                                type: integer
-                                description: Average duration of closed shifts in the month.
-                              taskCompletionRate:
-                                type: integer
-                                minimum: 0
-                                maximum: 100
-                                description: Completed ÷ total tasks due in the month × 100, rounded.
-                          days:
-                            type: array
-                            items: { $ref: '#/components/schemas/HistoryDay' }
-                          leaves:
-                            type: array
-                            description: Approved leave overlapping the month.
-                            items:
-                              type: object
-                              required: [id, fromDate, toDate, reason]
-                              properties:
-                                id: { type: integer }
-                                fromDate: { $ref: '#/components/schemas/WorkDate' }
-                                toDate: { $ref: '#/components/schemas/WorkDate' }
-                                reason: { type: string }
+                      data: { $ref: '#/components/schemas/AttendanceHistory' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -611,8 +618,12 @@ paths:
       parameters:
         - name: date
           in: query
-          description: Defaults to today (Singapore).
+          description: Defaults to today.
           schema: { $ref: '#/components/schemas/WorkDate' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: Tasks for the date
@@ -780,19 +791,30 @@ paths:
     post:
       tags: [Admin]
       operationId: adminCreateTask
-      summary: Create and assign a task
-      description: '`dueDate` + `dueTime` are company-timezone local time. The assignee always gets a "New task assigned" push.'
+      summary: Create and assign a task to people and/or a team
+      description: |
+        `dueDate` + `dueTime` are company-timezone local time. Give at least one of `assigneeIds`, `assigneeId` or
+        `teamId`; a team adds its current members. Each assignee works on their own part (own status and due date)
+        and the task is `COMPLETED` once everyone has completed theirs. Every assignee gets a "New task assigned" push.
+        Assignees must be active employees in offices you manage.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [title, assigneeId, priority, dueDate, dueTime]
+              required: [title, priority, dueDate, dueTime]
               properties:
                 title: { type: string, minLength: 1, maxLength: 200 }
                 description: { type: string, maxLength: 4000, default: '' }
-                assigneeId: { type: integer, description: Must be an active EMPLOYEE. }
+                assigneeIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items: { type: integer }
+                  description: Everyone who should do the task (active employees you manage).
+                teamId: { type: integer, description: Assign to a team; its active members join assigneeIds. }
+                assigneeId: { type: integer, deprecated: true, description: One person (older apps). }
                 priority: { $ref: '#/components/schemas/Priority' }
                 dueDate: { $ref: '#/components/schemas/WorkDate' }
                 dueTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', example: '17:00' }
@@ -813,6 +835,14 @@ paths:
           schema: { $ref: '#/components/schemas/TaskStatus' }
         - name: assigneeId
           in: query
+          description: Tasks this person is one of the assignees of.
+          schema: { type: integer }
+        - name: teamId
+          in: query
+          schema: { type: integer }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
           schema: { type: integer }
         - name: date
           in: query
@@ -845,6 +875,11 @@ paths:
       tags: [Admin]
       operationId: adminTaskStats
       summary: Pending vs completed task counts
+      parameters:
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: pending = TODO + IN_PROGRESS + CARRIED_OVER
@@ -869,8 +904,10 @@ paths:
       operationId: adminUpdateTask
       summary: Update any of the create fields
       description: >-
-        Changing only `dueDate` or only `dueTime` keeps the other half. A new assignee always gets a "New task
-        assigned" push; for other changes `notify: true` sends the assignee "Task updated".
+        Changing only `dueDate` or only `dueTime` keeps the other half; a new due date moves every assignee who
+        has not completed yet. `assigneeIds` and/or `teamId` replace the assignees (people kept keep their progress;
+        reassigning without `teamId` unlinks the team, `teamId: null` unlinks it explicitly). Newly added people
+        get a "New task assigned" push; for other changes `notify: true` sends everyone "Task updated".
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -882,7 +919,9 @@ paths:
               properties:
                 title: { type: string, minLength: 1, maxLength: 200 }
                 description: { type: string, maxLength: 4000 }
-                assigneeId: { type: integer }
+                assigneeIds: { type: array, minItems: 1, maxItems: 200, items: { type: integer } }
+                teamId: { type: [integer, 'null'] }
+                assigneeId: { type: integer, deprecated: true }
                 priority: { $ref: '#/components/schemas/Priority' }
                 dueDate: { $ref: '#/components/schemas/WorkDate' }
                 dueTime: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
@@ -979,7 +1018,12 @@ paths:
     get:
       tags: [Admin]
       operationId: adminGetOverview
-      summary: Today's dashboard figures (Singapore time)
+      summary: Today's dashboard figures for the offices you manage
+      parameters:
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: Overview
@@ -997,7 +1041,17 @@ paths:
     get:
       tags: [Admin]
       operationId: adminGetLiveAttendance
-      summary: Live status of every active employee, by name
+      summary: Attendance of every active employee on a day (default today), by name
+      description: Employees whose home office, or the office they clocked in at, is one you manage.
+      parameters:
+        - name: date
+          in: query
+          description: A past work date; defaults to today.
+          schema: { $ref: '#/components/schemas/WorkDate' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: Live rows
@@ -1026,6 +1080,10 @@ paths:
         - name: status
           in: query
           schema: { allOf: [{ $ref: '#/components/schemas/UserStatus' }], default: ACTIVE }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: Sorted by name
@@ -1049,7 +1107,8 @@ paths:
         The account can log in immediately with the password you set; tell the user, and they can change it with
         `POST /me/change-password`. Admins may create `EMPLOYEE` accounts; only the super admin may create `ADMIN`
         accounts or pass `shiftStart` / `shiftEnd` (otherwise `403 FORBIDDEN`). Missing times default to the
-        office's; the end must be later than the start.
+        office's; the end must be later than the start. `officeId` defaults to your home office and must be one you
+        manage, as must `linkedOfficeIds`.
       requestBody:
         required: true
         content:
@@ -1080,6 +1139,12 @@ paths:
                     pattern: '^([01]\d|2[0-3]):[0-5]\d$',
                     description: Super admin only. Defaults to the office defaultShiftEnd.,
                   }
+                officeId: { type: integer, description: Home office (one you manage). }
+                linkedOfficeIds:
+                  type: array
+                  maxItems: 50
+                  items: { type: integer }
+                  description: Extra offices this person may clock in at; replaces the current list.
       responses:
         '201': { $ref: '#/components/responses/AdminUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1096,7 +1161,7 @@ paths:
         Admins may rename employees (and themselves). Only the super admin may change `role`, `shiftStart` or
         `shiftEnd` (which must stay later than the start), or edit
         an admin account; the super admin account can only be renamed by itself (`403 FORBIDDEN` otherwise).
-        Nobody changes their own role (`400 VALIDATION_ERROR`). Role changes apply at once, even to tokens already
+        Nobody changes their own role (`400 VALIDATION_ERROR`); only the super admin changes an admin's own offices. Role changes apply at once, even to tokens already
         issued, and demoted admins are disconnected from `/admin`.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
@@ -1113,6 +1178,12 @@ paths:
                   { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: Super admin only. }
                 shiftEnd:
                   { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', description: Super admin only. }
+                officeId: { type: integer, description: Home office (one you manage). }
+                linkedOfficeIds:
+                  type: array
+                  maxItems: 50
+                  items: { type: integer }
+                  description: Extra offices this person may clock in at; replaces the current list.
       responses:
         '200': { $ref: '#/components/responses/AdminUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1161,6 +1232,12 @@ paths:
                     pattern: '^([01]\d|2[0-3]):[0-5]\d$',
                     description: Super admin only. Defaults to the office defaultShiftEnd.,
                   }
+                officeId: { type: integer, description: Home office (one you manage). }
+                linkedOfficeIds:
+                  type: array
+                  maxItems: 50
+                  items: { type: integer }
+                  description: Extra offices this person may clock in at; replaces the current list.
       responses:
         '200': { $ref: '#/components/responses/AdminUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1195,12 +1272,376 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/users/{id}/attendance:
+    get:
+      tags: [Admin]
+      operationId: adminGetUserAttendance
+      summary: One person's attendance history for a month
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - name: month
+          in: query
+          description: '`YYYY-MM`; defaults to the current month.'
+          schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$', example: '2026-10' }
+      responses:
+        '200':
+          description: The person, their home office and the month's history
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        allOf:
+                          - $ref: '#/components/schemas/AttendanceHistory'
+                          - type: object
+                            required: [user, office]
+                            properties:
+                              user: { $ref: '#/components/schemas/UserRef' }
+                              office:
+                                { oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }] }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------------------------------------------------------- Admin: offices, company, teams
+  /offices:
+    get:
+      tags: [Offices]
+      operationId: listPublicOffices
+      summary: Active office names, for the sign-up screen
+      security: []
+      responses:
+        '200':
+          description: Active offices by name
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/OfficeRef' } }
+
+  /admin/offices:
+    get:
+      tags: [Offices]
+      operationId: adminListOffices
+      summary: Offices you manage (all of them for the super admin)
+      parameters:
+        - name: includeInactive
+          in: query
+          description: Include retired offices.
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Active offices first, by name
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: array
+                        items:
+                          allOf:
+                            - $ref: '#/components/schemas/OfficeSettings'
+                            - type: object
+                              required: [employeeCount]
+                              properties:
+                                employeeCount:
+                                  {
+                                    type: integer,
+                                    description: Active and pending people based at this office.,
+                                  }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Offices]
+      operationId: superAdminCreateOffice
+      summary: Add an office (SUPER_ADMIN only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, address, latitude, longitude, radiusMeters]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 150, example: LEADS Branch Office }
+                address: { type: string, minLength: 1, maxLength: 300 }
+                latitude: { type: number, minimum: -90, maximum: 90, example: 1.3 }
+                longitude: { type: number, minimum: -180, maximum: 180, example: 103.85 }
+                radiusMeters: { type: integer, minimum: 10, maximum: 5000, example: 150 }
+                maxAccuracyMeters:
+                  type: integer
+                  minimum: 10
+                  maximum: 200
+                  example: 50
+                  description: Worst GPS accuracy (metres) accepted for a clock-in at this office. Defaults to 50 on create.
+                defaultShiftStart: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', default: '09:00' }
+                defaultShiftEnd: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', default: '18:00' }
+                lateGraceMinutes: { type: integer, minimum: 0, maximum: 240, default: 10 }
+      responses:
+        '201': { $ref: '#/components/responses/OfficeSettings' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/offices/{id}:
+    get:
+      tags: [Offices]
+      operationId: adminGetOffice
+      summary: One office you manage
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/OfficeSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Offices]
+      operationId: superAdminUpdateOfficeById
+      summary: Change an office's location, geofence and working time (SUPER_ADMIN only)
+      description: |
+        The new geofence and grace minutes apply from the next clock-in. `applyShiftToAllUsers: true` (with a shift
+        time) gives everyone whose home office this is the new default shift. The timezone is company-wide: use
+        `PATCH /admin/company`.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 150, example: LEADS Branch Office }
+                address: { type: string, minLength: 1, maxLength: 300 }
+                latitude: { type: number, minimum: -90, maximum: 90, example: 1.3 }
+                longitude: { type: number, minimum: -180, maximum: 180, example: 103.85 }
+                radiusMeters: { type: integer, minimum: 10, maximum: 5000, example: 150 }
+                maxAccuracyMeters:
+                  type: integer
+                  minimum: 10
+                  maximum: 200
+                  example: 50
+                  description: Worst GPS accuracy (metres) accepted for a clock-in at this office. Defaults to 50 on create.
+                defaultShiftStart: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+                defaultShiftEnd: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$' }
+                lateGraceMinutes: { type: integer, minimum: 0, maximum: 240 }
+                applyShiftToAllUsers: { type: boolean, default: false }
+      responses:
+        '200': { $ref: '#/components/responses/OfficeSettings' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/offices/{id}/deactivate:
+    post:
+      tags: [Offices]
+      operationId: superAdminDeactivateOffice
+      summary: Retire an office (SUPER_ADMIN only)
+      description: |
+        Nobody can clock in there any more and it leaves sign-up and pickers; history is kept. Fails with
+        `409 OFFICE_IN_USE` (`details.userCount`) while active or pending people have it as their home office, and
+        `409 LAST_OFFICE` for the only active office.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/OfficeSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`OFFICE_IN_USE` or `LAST_OFFICE`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  /admin/offices/{id}/reactivate:
+    post:
+      tags: [Offices]
+      operationId: superAdminReactivateOffice
+      summary: Restore a retired office (SUPER_ADMIN only)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/OfficeSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/company:
+    get:
+      tags: [Offices]
+      operationId: adminGetCompany
+      summary: Company settings (timezone)
+      responses:
+        '200':
+          description: Company settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/CompanySettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [Offices]
+      operationId: superAdminUpdateCompany
+      summary: Change the company timezone (SUPER_ADMIN only)
+      description: Applies at once to "today", lateness and job schedules; apps get it in the profile at next launch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [timezone]
+              properties:
+                timezone:
+                  { type: string, maxLength: 64, example: Asia/Kolkata, description: IANA timezone name. }
+      responses:
+        '200':
+          description: Company settings
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/CompanySettings' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/teams:
+    get:
+      tags: [Teams]
+      operationId: adminListTeams
+      summary: Teams in the offices you manage
+      parameters:
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
+      responses:
+        '200':
+          description: By name
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Team' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Teams]
+      operationId: adminCreateTeam
+      summary: Create a team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, officeId]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100, example: Field Crew A }
+                officeId: { type: integer, description: An active office you manage. }
+                memberIds:
+                  type: array
+                  default: []
+                  items: { type: integer }
+                  description: Active employees you manage.
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Team' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/teams/{id}:
+    get:
+      tags: [Teams]
+      operationId: adminGetTeam
+      summary: One team
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: The team
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Team' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Teams]
+      operationId: adminUpdateTeam
+      summary: Rename, move, or replace the members of a team
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                officeId: { type: integer }
+                memberIds: { type: array, items: { type: integer } }
+      responses:
+        '200':
+          description: The team
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Team' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Teams]
+      operationId: adminDeleteTeam
+      summary: Delete a team
+      description: Tasks already given to it keep their assignees and show the team name.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/Empty' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/office:
     get:
       tags: [Admin]
-      operationId: adminGetOffice
-      summary: Office settings (location, geofence, working time)
-      description: Any admin may read them. Only the super admin may change them.
+      operationId: adminGetOwnOffice
+      deprecated: true
+      summary: Your home office (older apps; use /admin/offices)
+      description: Any admin may read it. Only the super admin may change it.
       responses:
         '200': { $ref: '#/components/responses/OfficeSettings' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1208,7 +1649,8 @@ paths:
     patch:
       tags: [Admin]
       operationId: superAdminUpdateOffice
-      summary: Change office location, geofence and working time (SUPER_ADMIN only)
+      deprecated: true
+      summary: Change your home office (older apps; use PATCH /admin/offices/{id}) (SUPER_ADMIN only)
       description: |
         Admins and employees get `403 FORBIDDEN`. Send any subset of fields. The new geofence and grace minutes apply
         from the next clock-in; attendance already recorded is not re-evaluated. `defaultShiftStart` and
@@ -1228,6 +1670,12 @@ paths:
                 latitude: { type: number, minimum: -90, maximum: 90, example: 1.417 }
                 longitude: { type: number, minimum: -180, maximum: 180, example: 103.868 }
                 radiusMeters: { type: integer, minimum: 10, maximum: 5000, example: 150 }
+                maxAccuracyMeters:
+                  type: integer
+                  minimum: 10
+                  maximum: 200
+                  example: 50
+                  description: Worst GPS accuracy (metres) accepted for a clock-in at this office. Defaults to 50 on create.
                 defaultShiftStart: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', example: '09:00' }
                 defaultShiftEnd: { type: string, pattern: '^([01]\d|2[0-3]):[0-5]\d$', example: '18:00' }
                 lateGraceMinutes: { type: integer, minimum: 0, maximum: 240, example: 10 }
@@ -1297,8 +1745,12 @@ paths:
       parameters:
         - name: date
           in: query
-          description: Defaults to today (Singapore).
+          description: Defaults to today.
           schema: { $ref: '#/components/schemas/WorkDate' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200':
           description: Newest first
@@ -1322,7 +1774,8 @@ paths:
       summary: Record leave for an employee
       description: |
         The leave is `APPROVED` at once and the employee gets a push. Ranges overlapping pending or approved leave
-        of the same user are rejected (`400 VALIDATION_ERROR`).
+        of the same user are rejected (`400 VALIDATION_ERROR`), and so is leave beyond the type's yearly allowance
+        (approved leave counted).
       requestBody:
         required: true
         content:
@@ -1335,6 +1788,13 @@ paths:
                 fromDate: { $ref: '#/components/schemas/WorkDate' }
                 toDate: { $ref: '#/components/schemas/WorkDate' }
                 reason: { type: string, minLength: 1, maxLength: 500 }
+                leaveTypeId:
+                  type: integer
+                  description: A leave type in use; left out, the first one (Casual Leave).
+                halfDay:
+                  type: [string, 'null']
+                  enum: [AM, PM, null]
+                  description: Morning or afternoon of a one-day leave (0.5 day).
       responses:
         '201': { $ref: '#/components/responses/LeaveCreated' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1355,11 +1815,389 @@ paths:
         - name: status
           in: query
           schema: { $ref: '#/components/schemas/LeaveStatus' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
       responses:
         '200': { $ref: '#/components/responses/LeaveList' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/leave-types:
+    get:
+      tags: [Admin]
+      operationId: adminListLeaveTypes
+      summary: Leave types
+      parameters:
+        - name: includeInactive
+          in: query
+          schema: { type: string, enum: ['true', 'false'], default: 'false' }
+      responses:
+        '200':
+          description: The types, in order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/LeaveType' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: adminCreateLeaveType
+      summary: Add a leave type (SUPER_ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, code, annualDays]
+              properties:
+                name: { type: string, maxLength: 60 }
+                code: { type: string, maxLength: 10, description: Letters and digits; stored in capitals. }
+                annualDays: { type: [number, 'null'], minimum: 0, maximum: 365 }
+                isPaid: { type: boolean, default: true }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LeaveType' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/leave-types/{id}:
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateLeaveType
+      summary: Change or retire a leave type (SUPER_ADMIN)
+      description: At least one type must stay in use. Retired types stay on old leave but cannot be chosen.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                name: { type: string, maxLength: 60 }
+                code: { type: string, maxLength: 10 }
+                annualDays: { type: [number, 'null'], minimum: 0, maximum: 365 }
+                isPaid: { type: boolean }
+                isActive: { type: boolean }
+                sortOrder: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: The type
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/LeaveType' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/users/{id}/leave-balance:
+    get:
+      tags: [Admin]
+      operationId: adminLeaveBalance
+      summary: An employee's leave balances for a year
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - name: year
+          in: query
+          description: Calendar year; defaults to this year.
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: One balance per type in use (and retired types used that year)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/LeaveBalance' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/holidays:
+    get:
+      tags: [Admin]
+      operationId: adminListHolidays
+      summary: Holidays of a year for the offices you manage
+      description: Holidays for every office plus those of your offices (or one of them with `officeId`).
+      parameters:
+        - name: year
+          in: query
+          description: Calendar year; defaults to this year.
+          schema: { type: integer, example: 2026 }
+        - name: officeId
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Holidays by date
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Holiday' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      operationId: adminCreateHoliday
+      summary: Add a holiday
+      description: |
+        Without `officeId` (or null) the holiday is for every office: super admin only. An admin may add holidays for
+        the offices they manage. One holiday per date for every office, and one per date per office.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date, name]
+              properties:
+                date: { $ref: '#/components/schemas/WorkDate' }
+                name: { type: string, maxLength: 100 }
+                officeId: { type: [integer, 'null'] }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/holidays/{id}:
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateHoliday
+      summary: Move or rename a holiday
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                date: { $ref: '#/components/schemas/WorkDate' }
+                name: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: The holiday
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Holiday' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteHoliday
+      summary: Remove a holiday
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: object, properties: { deleted: { type: boolean } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /me/leave-types:
+    get:
+      tags: [Me]
+      operationId: myLeaveTypes
+      summary: Leave types in use
+      responses:
+        '200':
+          description: The types, in order
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/LeaveType' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/leave-balance:
+    get:
+      tags: [Me]
+      operationId: myLeaveBalance
+      summary: My leave balances for a year (EMPLOYEE)
+      description: Leave days are working days for your office (weekends and holidays are free); half days count 0.5.
+      parameters:
+        - name: year
+          in: query
+          description: Calendar year; defaults to this year.
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: One balance per type in use (and retired types used that year)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/LeaveBalance' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/calendar:
+    get:
+      tags: [Admin]
+      operationId: adminWorkCalendar
+      summary: A month's Saturdays, Sundays and holidays
+      description: |
+        Every Saturday and Sunday of the month with whether it is a working day, and the month's holidays. Without
+        `officeId` this is the company-wide calendar (every office); with it, that office's (company-wide working days
+        show `allOffices: true`). Admins see the offices they manage, read-only.
+      parameters:
+        - name: month
+          in: query
+          description: '`YYYY-MM`; defaults to this month.'
+          schema: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+        - name: officeId
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: The month's calendar
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/WorkCalendar' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/calendar/working-weekends:
+    put:
+      tags: [Admin]
+      operationId: adminSaveWorkingWeekends
+      summary: Tick the Saturdays and Sundays of a month that are working days
+      description: |
+        Super admin only. Replaces the month's working Saturdays and Sundays for the scope (`officeId` null: every
+        office); dates left out become days off. On a working weekend people are expected in: leave uses the day,
+        someone who does not come is absent, and the shift reminder is sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [month, officeId, workingDates]
+              properties:
+                month: { type: string, pattern: '^\d{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+                officeId: { type: [integer, 'null'] }
+                workingDates:
+                  type: array
+                  maxItems: 12
+                  description: Saturdays and Sundays of the month only.
+                  items: { $ref: '#/components/schemas/WorkDate' }
+      responses:
+        '200':
+          description: The month's calendar after saving
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/WorkCalendar' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /me/working-weekends:
+    get:
+      tags: [Me]
+      operationId: myWorkingWeekends
+      summary: Saturdays and Sundays my office works in a year
+      parameters:
+        - name: year
+          in: query
+          description: Calendar year; defaults to this year.
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: Dates, oldest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/WorkDate' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /me/holidays:
+    get:
+      tags: [Me]
+      operationId: myHolidays
+      summary: Holidays of a year for my office
+      parameters:
+        - name: year
+          in: query
+          description: Calendar year; defaults to this year.
+          schema: { type: integer, example: 2026 }
+      responses:
+        '200':
+          description: Holidays by date
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Holiday' } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
 
   /admin/leaves/{id}/approve:
     post:
@@ -1424,6 +2262,342 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /me/notifications:
+    get:
+      tags: [Me]
+      operationId: listMyNotifications
+      summary: My notification inbox, newest first
+      description: |
+        Every push the server sends is also kept here (shift reminders excepted), for 90 days, so it can be read
+        later even if the push was switched off, dismissed or never arrived.
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: string, enum: ['true', 'false'], default: 'false' }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses:
+        '200':
+          description: A page of notifications, with the unread count
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/NotificationPage' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/notifications/unread-count:
+    get:
+      tags: [Me]
+      operationId: myUnreadNotificationCount
+      summary: How many of my notifications are unread (for the bell badge)
+      responses:
+        '200':
+          description: Unread count
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/notifications/read:
+    post:
+      tags: [Me]
+      operationId: markMyNotificationsRead
+      summary: Mark some, or all, of my notifications read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  maxItems: 500
+                  items: { type: integer }
+                  description: Leave out to mark every notification read. Ids that are not yours are ignored.
+      responses:
+        '200':
+          description: The new unread count
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UnreadCount' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /me/notifications/{id}:
+    delete:
+      tags: [Me]
+      operationId: deleteMyNotification
+      summary: Delete one of my notifications
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: The new unread count
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/UnreadCount' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /me/leaves/{id}:
+    patch:
+      tags: [Me]
+      operationId: updateMyLeave
+      summary: Change my pending leave request (EMPLOYEE)
+      description: |
+        Only `PENDING` requests; the request stays pending and the admins of your office are told. It may not start
+        in the past or overlap other pending or approved leave.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateLeaveRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/LeaveOne' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/leaves/{id}:
+    patch:
+      tags: [Admin]
+      operationId: adminUpdateLeave
+      summary: Change the dates, reason, type or half day of a leave
+      description: |
+        Pending leave, or approved leave that has not ended. The status is kept; the employee gets a push. The new
+        range may not overlap the person's other pending or approved leave.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateLeaveRequest' }
+      responses:
+        '200': { $ref: '#/components/responses/LeaveOne' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/attendance/{id}:
+    get:
+      tags: [Admin]
+      operationId: adminGetAttendance
+      summary: One attendance record, with its person
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: The record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/AdminAttendance' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Admin]
+      operationId: adminCorrectAttendance
+      summary: Correct the clock-in and/or clock-out time of a record
+      description: |
+        Works on geofence and manual records alike. The record keeps its work date (clock-in must fall on it, in
+        company time); lateness is worked out again; neither time may be in the future. `clockOutUtc: null` reopens
+        the shift (`409 ALREADY_CLOCKED_IN` if the person has another open shift). The reason is stored with the
+        record (`correction`) and the employee gets a push.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                clockInUtc: { type: string, format: date-time }
+                clockOutUtc: { type: [string, 'null'], format: date-time }
+                reason: { type: string, minLength: 1, maxLength: 500, example: 'Badge reader was down' }
+      responses:
+        '200':
+          description: The corrected record
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/AdminAttendance' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`ALREADY_CLOCKED_IN`: reopening while the person has another open shift'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    delete:
+      tags: [Admin]
+      operationId: adminDeleteAttendance
+      summary: Delete an attendance record (and its daily report)
+      description: For a record made by mistake. The employee gets a push, with the reason when one is given.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: object
+                        required: [id]
+                        properties: { id: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/reports/attendance:
+    get:
+      tags: [Admin]
+      operationId: adminAttendanceReport
+      summary: Attendance over a date range, per person, date by date, or as a register
+      description: |
+        For the active employees of the offices you manage (by home office). Working days are Monday to Friday up to today; a working day without attendance or approved leave is absent.
+        `view=daily` lists every date; a person's day is PRESENT or LATE when worked (even on a weekend or during leave), otherwise ON_LEAVE (approved leave on a weekday), WEEKEND, UPCOMING (after today) or ABSENT. As CSV, weekend and upcoming days are left out unless the person worked.
+        `format=csv` downloads the chosen view as a CSV file (UTF-8 with a byte-order mark, for Excel).
+      parameters:
+        - { $ref: '#/components/parameters/ReportFrom' }
+        - { $ref: '#/components/parameters/ReportTo' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
+        - { $ref: '#/components/parameters/ReportFormat' }
+        - { $ref: '#/components/parameters/ReportView' }
+      responses:
+        '200':
+          description: The report (JSON, shaped by `view`), or a CSV file with `format=csv`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/AttendanceReport'
+                          - $ref: '#/components/schemas/DailyAttendanceReport'
+                          - $ref: '#/components/schemas/AttendanceRegister'
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/reports/tasks:
+    get:
+      tags: [Admin]
+      operationId: adminTaskReport
+      summary: Tasks over a date range, per person or date by date
+      description: |
+        For the active employees of the offices you manage (by home office). Counts each person's own part of the tasks due in the range.
+        `view=daily` lists every date with each person's part of the tasks due on it (oldest first).
+        `format=csv` downloads the chosen view as a CSV file (UTF-8 with a byte-order mark, for Excel).
+      parameters:
+        - { $ref: '#/components/parameters/ReportFrom' }
+        - { $ref: '#/components/parameters/ReportTo' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
+        - { $ref: '#/components/parameters/ReportFormat' }
+        - { $ref: '#/components/parameters/ReportViewNoRegister' }
+      responses:
+        '200':
+          description: The report (JSON, shaped by `view`), or a CSV file with `format=csv`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/TaskReport'
+                          - $ref: '#/components/schemas/DailyTaskReport'
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/reports/leaves:
+    get:
+      tags: [Admin]
+      operationId: adminLeaveReport
+      summary: Leave over a date range, per person or date by date
+      description: |
+        For the active employees of the offices you manage (by home office). Counts leave of every status overlapping the range; days are clipped to the range.
+        `view=daily` lists every date with the approved and pending leave covering it.
+        `format=csv` downloads the chosen view as a CSV file (UTF-8 with a byte-order mark, for Excel).
+      parameters:
+        - { $ref: '#/components/parameters/ReportFrom' }
+        - { $ref: '#/components/parameters/ReportTo' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
+        - { $ref: '#/components/parameters/ReportFormat' }
+        - { $ref: '#/components/parameters/ReportViewNoRegister' }
+      responses:
+        '200':
+          description: The report (JSON, shaped by `view`), or a CSV file with `format=csv`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        oneOf:
+                          - $ref: '#/components/schemas/LeaveReport'
+                          - $ref: '#/components/schemas/DailyLeaveReport'
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1433,6 +2607,31 @@ components:
       description: 'Access token from /auth/login or /auth/refresh. Claims: `{ sub, role }`. Lifetime JWT_ACCESS_TTL (15m).'
 
   parameters:
+    ReportFrom:
+      name: from
+      in: query
+      description: First day (company time). Defaults to the first of the month of `to`, or of this month.
+      schema: { $ref: '#/components/schemas/WorkDate' }
+    ReportTo:
+      name: to
+      in: query
+      description: Last day. Defaults to today. At most 366 days after `from`.
+      schema: { $ref: '#/components/schemas/WorkDate' }
+    ReportFormat:
+      name: format
+      in: query
+      schema: { type: string, enum: [json, csv], default: json }
+    ReportView:
+      name: view
+      in: query
+      description: |
+        `summary` (default): totals per person over the range. `daily`: every date in the range, oldest first, with each person's attendance (or the tasks due, or who is off). `register` (attendance only): a people-by-dates grid of day statuses; as CSV, cells are P (present), L (late), LV (on leave), A (absent) and W (weekend).
+      schema: { type: string, enum: [summary, daily, register], default: summary }
+    ReportViewNoRegister:
+      name: view
+      in: query
+      description: '`summary` (default) or `daily` (every date in the range, oldest first). There is no register for this report.'
+      schema: { type: string, enum: [summary, daily], default: summary }
     Id:
       name: id
       in: path
@@ -1506,7 +2705,7 @@ components:
     UserStatus: { type: string, enum: [PENDING, ACTIVE, INACTIVE] }
     AttendanceStatus: { type: string, enum: [NOT_CLOCKED_IN, CLOCKED_IN, CLOCKED_OUT] }
     AttendanceMethod: { type: string, enum: [GEOFENCE, MANUAL] }
-    LiveStatus: { type: string, enum: [IN_OFFICE, LATE, ON_LEAVE, ABSENT, CLOCKED_OUT] }
+    LiveStatus: { type: string, enum: [IN_OFFICE, LATE, ON_LEAVE, HOLIDAY, WEEKEND, ABSENT, CLOCKED_OUT] }
     TaskStatus: { type: string, enum: [TODO, IN_PROGRESS, COMPLETED, CARRIED_OVER] }
     Priority: { type: string, enum: [LOW, MEDIUM, HIGH] }
     AnnouncementCategory: { type: string, enum: [SAFETY, GENERAL, EVENTS] }
@@ -1541,9 +2740,98 @@ components:
         name: { type: string }
         initials: { type: string, example: MT }
 
+    OfficeRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: LEADS Office Geofence }
+
+    CompanySettings:
+      type: object
+      required: [timezone]
+      properties:
+        timezone: { type: string, example: Asia/Singapore }
+
+    Team:
+      type: object
+      required: [id, name, office, members, createdUtc]
+      properties:
+        id: { type: integer }
+        name: { type: string, example: Field Crew A }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        members:
+          type: array
+          description: Active members.
+          items: { $ref: '#/components/schemas/UserRef' }
+        createdUtc: { type: string, format: date-time }
+
+    TaskAssignee:
+      allOf:
+        - $ref: '#/components/schemas/UserRef'
+        - type: object
+          required: [status, dueUtc, completedUtc]
+          properties:
+            status: { $ref: '#/components/schemas/TaskStatus' }
+            dueUtc:
+              {
+                type: string,
+                format: date-time,
+                description: This person's due time (moves when carried over).,
+              }
+            completedUtc: { type: [string, 'null'], format: date-time }
+
+    AttendanceHistory:
+      type: object
+      required: [month, stats, days, leaves, holidays]
+      properties:
+        month: { type: string, example: '2026-10' }
+        stats:
+          type: object
+          required: [avgMinutes, taskCompletionRate]
+          properties:
+            avgMinutes:
+              type: integer
+              description: Average duration of closed shifts in the month.
+            taskCompletionRate:
+              type: integer
+              minimum: 0
+              maximum: 100
+              description: Completed ÷ total tasks due in the month × 100, rounded.
+        days:
+          type: array
+          items: { $ref: '#/components/schemas/HistoryDay' }
+        leaves:
+          type: array
+          description: Approved leave overlapping the month.
+          items:
+            type: object
+            required: [id, fromDate, toDate, reason, leaveType, halfDay, leaveDays]
+            properties:
+              id: { type: integer }
+              fromDate: { $ref: '#/components/schemas/WorkDate' }
+              toDate: { $ref: '#/components/schemas/WorkDate' }
+              reason: { type: string }
+              leaveType: { $ref: '#/components/schemas/LeaveTypeRef' }
+              halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
+              leaveDays: { type: number }
+        holidays:
+          type: array
+          description: Holidays for the employee's office in the month.
+          items:
+            type: object
+            required: [date, name]
+            properties:
+              date: { $ref: '#/components/schemas/WorkDate' }
+              name: { type: string }
+        workingWeekends:
+          type: array
+          description: Saturdays and Sundays in the month that are working days for the employee's office.
+          items: { $ref: '#/components/schemas/WorkDate' }
+
     User:
       type: object
-      required: [id, name, email, role, initials, shiftStart, shiftEnd, officeId, timezone]
+      required: [id, name, email, role, initials, shiftStart, shiftEnd, officeId, officeName, timezone]
       properties:
         id: { type: integer, example: 1 }
         name: { type: string, example: Mark Tan }
@@ -1554,6 +2842,7 @@ components:
         shiftEnd:
           { type: string, example: '18:00', description: 'HH:mm, company timezone; later than shiftStart' }
         officeId: { type: integer, example: 1 }
+        officeName: { type: [string, 'null'], example: LEADS Office Geofence }
         timezone:
           type: string
           example: Asia/Singapore
@@ -1569,10 +2858,12 @@ components:
           latitude,
           longitude,
           radiusMeters,
+          maxAccuracyMeters,
           defaultShiftStart,
           defaultShiftEnd,
           lateGraceMinutes,
           timezone,
+          isActive,
           updatedUtc,
         ]
       properties:
@@ -1582,6 +2873,7 @@ components:
         latitude: { type: number }
         longitude: { type: number }
         radiusMeters: { type: integer }
+        maxAccuracyMeters: { type: integer, example: 50 }
         defaultShiftStart: { type: string, example: '09:00' }
         defaultShiftEnd: { type: string, example: '18:00' }
         lateGraceMinutes:
@@ -1589,11 +2881,13 @@ components:
         timezone:
           type: string
           example: Asia/Singapore
-          description: Company timezone (IANA name) for work dates, lateness, job schedules and displayed times.
+          description: The company timezone (read-only here; see /admin/company).
+        isActive: { type: boolean, description: False once retired. }
         updatedUtc: { type: string, format: date-time }
     AdminUser:
       type: object
-      required: [id, name, email, role, initials, status, shiftStart, shiftEnd, createdUtc]
+      required:
+        [id, name, email, role, initials, status, shiftStart, shiftEnd, createdUtc, office, linkedOffices]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -1604,9 +2898,15 @@ components:
         shiftStart: { type: string, example: '09:00' }
         shiftEnd: { type: string, example: '18:00' }
         createdUtc: { type: string, format: date-time }
+        office:
+          { oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }], description: Home office. }
+        linkedOffices:
+          type: array
+          description: Extra offices this person may clock in at.
+          items: { $ref: '#/components/schemas/OfficeRef' }
     Office:
       type: object
-      required: [id, name, address, latitude, longitude, radiusMeters]
+      required: [id, name, address, latitude, longitude, radiusMeters, maxAccuracyMeters]
       properties:
         id: { type: integer, example: 1 }
         name: { type: string, example: LEADS Office Geofence }
@@ -1614,6 +2914,10 @@ components:
         latitude: { type: number, example: 1.417 }
         longitude: { type: number, example: 103.868 }
         radiusMeters: { type: integer, example: 150 }
+        maxAccuracyMeters:
+          type: integer
+          example: 50
+          description: Worst GPS accuracy (metres) accepted for a clock-in here; the app waits for a fix at least this good.
 
     LocationFix:
       type: object
@@ -1627,7 +2931,17 @@ components:
     Attendance:
       type: object
       required:
-        [id, workDate, clockInUtc, clockOutUtc, durationMinutes, method, isLate, clockInDistanceMeters]
+        [
+          id,
+          workDate,
+          clockInUtc,
+          clockOutUtc,
+          durationMinutes,
+          method,
+          isLate,
+          clockInDistanceMeters,
+          office,
+        ]
       properties:
         id: { type: integer, example: 10 }
         workDate: { $ref: '#/components/schemas/WorkDate' }
@@ -1641,6 +2955,14 @@ components:
           type: [integer, 'null']
           description: Server-computed distance from the office at clock-in; null for MANUAL records.
           example: 42
+        office:
+          oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }]
+          description: Office the shift was clocked in at.
+        manualReason:
+          type: [string, 'null']
+          description: Why an admin recorded it by hand (MANUAL records).
+        correction:
+          oneOf: [{ $ref: '#/components/schemas/AttendanceCorrection' }, { type: 'null' }]
 
     HistoryDay:
       type: object
@@ -1655,6 +2977,10 @@ components:
         isLate: { type: boolean }
         tasksCompleted: { type: integer }
         tasksTotal: { type: integer }
+        office: { oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }] }
+        id: { type: integer, description: The attendance record (for an admin to correct or delete it). }
+        manualReason: { type: [string, 'null'] }
+        correction: { oneOf: [{ $ref: '#/components/schemas/AttendanceCorrection' }, { type: 'null' }] }
 
     TaskSummary:
       type: object
@@ -1671,9 +2997,28 @@ components:
       allOf:
         - $ref: '#/components/schemas/TaskSummary'
         - type: object
-          required: [assignee]
+          required: [assignee, assignees, team, progress]
           properties:
-            assignee: { $ref: '#/components/schemas/UserRef' }
+            assignee:
+              allOf: [{ $ref: '#/components/schemas/UserRef' }]
+              description: The first assignee (older apps).
+            assignees:
+              type: array
+              items: { $ref: '#/components/schemas/TaskAssignee' }
+            team: { oneOf: [{ $ref: '#/components/schemas/TeamRef' }, { type: 'null' }] }
+            progress:
+              type: object
+              required: [completed, total]
+              properties:
+                completed: { type: integer }
+                total: { type: integer }
+
+    TeamRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
 
     Attachment:
       type: object
@@ -1734,6 +3079,9 @@ components:
           clockedOut,
           late,
           onLeave,
+          onHoliday,
+          onWeekend,
+          holiday,
           taskCompletionPct,
           taskCompletionDeltaPct,
         ]
@@ -1749,6 +3097,12 @@ components:
             count: { type: integer }
             names: { type: array, items: { type: string } }
         onLeave: { type: integer }
+        onHoliday:
+          { type: integer, description: Employees off for their office's holiday today (not clocked in). }
+        onWeekend:
+          type: integer
+          description: Employees whose office has today (a Saturday or Sunday) off and who have not clocked in.
+        holiday: { type: [string, 'null'], description: Today's holiday when it applies to everyone counted. }
         taskCompletionPct: { type: integer, description: Completed ÷ total tasks due today × 100. }
         taskCompletionDeltaPct:
           type: [integer, 'null']
@@ -1756,15 +3110,23 @@ components:
 
     LiveAttendanceRow:
       type: object
-      required: [user, status, clockInUtc, clockOutUtc, isLate]
+      required: [user, status, clockInUtc, clockOutUtc, isLate, office, shiftOffice, leaveHalfDay, holiday]
       properties:
         user: { $ref: '#/components/schemas/UserRef' }
+        office:
+          { oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }], description: Home office. }
+        shiftOffice:
+          oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }]
+          description: Where the day's shift was clocked in; null without one.
         status:
           allOf: [{ $ref: '#/components/schemas/LiveStatus' }]
-          description: CLOCKED_OUT once the shift is closed; LATE or IN_OFFICE while it is open.
+          description: CLOCKED_OUT once the shift is closed; LATE or IN_OFFICE while it is open; then HOLIDAY, ON_LEAVE, ABSENT.
         clockInUtc: { type: [string, 'null'], format: date-time }
         clockOutUtc: { type: [string, 'null'], format: date-time }
         isLate: { type: boolean, description: Today's clock-in was late (kept after clock-out). }
+        leaveHalfDay:
+          { type: [string, 'null'], enum: [AM, PM, null], description: Set when on a half-day leave. }
+        holiday: { type: [string, 'null'], description: The holiday for their office on the date. }
 
     DailyReport:
       type: object
@@ -1777,6 +3139,74 @@ components:
         notes: { type: [string, 'null'] }
         submittedUtc: { type: string, format: date-time }
         durationMinutes: { type: [integer, 'null'] }
+
+    LeaveTypeRef:
+      type: object
+      required: [id, name, code, isPaid]
+      properties:
+        id: { type: integer }
+        name: { type: string, example: 'Casual Leave' }
+        code: { type: string, example: 'CL' }
+        isPaid: { type: boolean }
+
+    LeaveType:
+      type: object
+      required: [id, name, code, annualDays, isPaid, isActive, sortOrder]
+      properties:
+        id: { type: integer }
+        name: { type: string, maxLength: 60, example: 'Casual Leave' }
+        code: { type: string, maxLength: 10, example: 'CL' }
+        annualDays:
+          type: [number, 'null']
+          description: Days each employee gets per calendar year (whole or half days); null means no limit.
+          example: 12
+        isPaid: { type: boolean }
+        isActive: { type: boolean, description: Retired types are kept on old leave but cannot be chosen. }
+        sortOrder: { type: integer }
+
+    LeaveBalance:
+      type: object
+      required: [leaveType, year, allowance, used, pending, available]
+      properties:
+        leaveType: { $ref: '#/components/schemas/LeaveType' }
+        year: { type: integer, example: 2026 }
+        allowance: { type: [number, 'null'], description: Null means no limit. }
+        used: { type: number, description: Approved leave days in the year. }
+        pending: { type: number, description: Days asked for by pending requests. }
+        available: { type: [number, 'null'], description: allowance − used − pending; null without a limit. }
+
+    Holiday:
+      type: object
+      required: [id, date, name, office]
+      properties:
+        id: { type: integer }
+        date: { $ref: '#/components/schemas/WorkDate' }
+        name: { type: string, maxLength: 100, example: 'Deepavali' }
+        office:
+          oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }]
+          description: Null for a holiday every office has.
+
+    WorkCalendar:
+      type: object
+      required: [month, officeId, weekends, holidays, workingDays, canEdit]
+      properties:
+        month: { type: string, example: '2026-12' }
+        officeId: { type: [integer, 'null'], description: Null for the company-wide calendar. }
+        weekends:
+          type: array
+          items:
+            type: object
+            required: [date, day, working, allOffices]
+            properties:
+              date: { $ref: '#/components/schemas/WorkDate' }
+              day: { type: string, enum: [SAT, SUN] }
+              working: { type: boolean, description: A working day for the calendar shown. }
+              allOffices: { type: boolean, description: Made a working day for every office. }
+        holidays: { type: array, items: { $ref: '#/components/schemas/Holiday' } }
+        workingDays:
+          type: integer
+          description: Weekdays plus working weekends, less holidays, in the month.
+        canEdit: { type: boolean, description: Only the super admin ticks working weekends. }
 
     LeaveStatus:
       type: string
@@ -1793,6 +3223,9 @@ components:
           fromDate,
           toDate,
           days,
+          leaveDays,
+          leaveType,
+          halfDay,
           reason,
           status,
           createdUtc,
@@ -1808,6 +3241,11 @@ components:
         fromDate: { $ref: '#/components/schemas/WorkDate' }
         toDate: { $ref: '#/components/schemas/WorkDate' }
         days: { type: integer, description: Calendar days, both ends included. }
+        leaveDays:
+          type: number
+          description: Leave days it uses (working days for the employee's office; 0.5 for a half day).
+        leaveType: { $ref: '#/components/schemas/LeaveTypeRef' }
+        halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
         reason: { type: string }
         status: { $ref: '#/components/schemas/LeaveStatus' }
         createdUtc: { type: string, format: date-time }
@@ -1827,6 +3265,381 @@ components:
             name: { type: string }
         reviewedUtc: { type: [string, 'null'], format: date-time }
         reviewNote: { type: [string, 'null'] }
+
+    AttendanceCorrection:
+      type: object
+      required: [by, utc, reason]
+      description: The latest correction of the times by an admin.
+      properties:
+        by:
+          type: object
+          required: [id, name]
+          properties: { id: { type: integer }, name: { type: string } }
+        utc: { type: string, format: date-time }
+        reason: { type: string }
+
+    AdminAttendance:
+      allOf:
+        - $ref: '#/components/schemas/Attendance'
+        - type: object
+          required: [user]
+          properties:
+            user: { $ref: '#/components/schemas/UserRef' }
+
+    UpdateLeaveRequest:
+      type: object
+      minProperties: 1
+      description: Spreading a half day over several dates makes it whole days unless `halfDay` is sent too.
+      properties:
+        fromDate: { $ref: '#/components/schemas/WorkDate' }
+        toDate: { $ref: '#/components/schemas/WorkDate' }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        leaveTypeId: { type: integer }
+        halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
+
+    Notification:
+      type: object
+      required: [id, title, body, type, data, createdUtc, readUtc]
+      properties:
+        id: { type: integer }
+        title: { type: string, example: 'New task assigned' }
+        body: { type: string }
+        type:
+          type: [string, 'null']
+          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, ...).
+          example: TASK
+        data:
+          type: object
+          additionalProperties: { type: string }
+          description: 'The push''s data payload, e.g. {"taskId": "12"}.'
+        createdUtc: { type: string, format: date-time }
+        readUtc: { type: [string, 'null'], format: date-time }
+
+    NotificationPage:
+      type: object
+      required: [items, page, pageSize, total, unread]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+        unread: { type: integer }
+
+    UnreadCount:
+      type: object
+      required: [unread]
+      properties:
+        unread: { type: integer, example: 3 }
+
+    AttendanceReportRow:
+      type: object
+      required:
+        [
+          user,
+          office,
+          present,
+          late,
+          manual,
+          leave,
+          absent,
+          holidays,
+          totalMinutes,
+          avgMinutes,
+          attendanceRate,
+        ]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        present: { type: integer, description: Days with an attendance record. }
+        late: { type: integer }
+        manual: { type: integer, description: Records entered by an admin. }
+        leave: { type: number, description: Working days on approved leave (not worked); 0.5 for a half day. }
+        absent:
+          type: number
+          description: Working days up to today with neither attendance nor leave (0.5 for the other half of a half day).
+        holidays: { type: integer, description: Holidays for the person's office on weekdays up to today. }
+        totalMinutes: { type: integer }
+        avgMinutes: { type: integer, description: Average over closed shifts. }
+        attendanceRate: { type: integer, description: 'Worked working days / (worked + absent), %.' }
+
+    AttendanceReport:
+      type: object
+      required: [from, to, workingDays, holidays, rows, totals]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        workingDays:
+          type: integer
+          description: Working days (Monday to Friday, not holidays) in the range up to today; the most any one person had.
+        holidays:
+          {
+            type: integer,
+            description: Weekday holidays in the range up to today for the offices reported on.,
+          }
+        rows: { type: array, items: { $ref: '#/components/schemas/AttendanceReportRow' } }
+        totals:
+          type: object
+          description: The same figures for everyone, plus `employees`.
+          additionalProperties: { type: number }
+
+    TaskReportRow:
+      type: object
+      required:
+        [
+          user,
+          office,
+          assigned,
+          completed,
+          inProgress,
+          todo,
+          carriedOver,
+          overdue,
+          completedOnTime,
+          completionRate,
+        ]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        assigned: { type: integer }
+        completed: { type: integer }
+        inProgress: { type: integer }
+        todo: { type: integer }
+        carriedOver: { type: integer }
+        overdue: { type: integer, description: Not completed and past due. }
+        completedOnTime: { type: integer }
+        completionRate: { type: integer }
+
+    TaskReport:
+      type: object
+      required: [from, to, rows, totals]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        rows: { type: array, items: { $ref: '#/components/schemas/TaskReportRow' } }
+        totals: { type: object, additionalProperties: { type: integer } }
+
+    LeaveReportRow:
+      type: object
+      required:
+        [user, office, approvedDays, approvedWorkingDays, byType, approved, pending, rejected, cancelled]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        approvedDays: { type: integer, description: Calendar days of approved leave inside the range. }
+        approvedWorkingDays:
+          type: number
+          description: Leave days of approved leave in the range (working days; 0.5 for a half day).
+        byType:
+          type: object
+          description: Approved leave days by leave type code.
+          additionalProperties: { type: number }
+        approved: { type: integer }
+        pending: { type: integer }
+        rejected: { type: integer }
+        cancelled: { type: integer }
+
+    LeaveReport:
+      type: object
+      required: [from, to, leaveTypes, rows, totals]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        leaveTypes:
+          type: array
+          description: The leave types used in the range (the keys of `byType`).
+          items:
+            type: object
+            required: [code, name]
+            properties:
+              code: { type: string }
+              name: { type: string }
+        rows: { type: array, items: { $ref: '#/components/schemas/LeaveReportRow' } }
+        totals:
+          type: object
+          description: The same figures for everyone (`byType` summed), plus `employees`.
+
+    DayStatus:
+      type: string
+      enum: [PRESENT, LATE, ON_LEAVE, HALF_DAY_LEAVE, HOLIDAY, ABSENT, WEEKEND, UPCOMING]
+
+    AttendanceDayRow:
+      type: object
+      required: [user, office, status, clockIn, clockOut, minutes, method, site, note, leave, holiday]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        status: { $ref: '#/components/schemas/DayStatus' }
+        clockIn: { type: [string, 'null'], example: '08:57', description: Local time (company timezone). }
+        clockOut: { type: [string, 'null'], example: '18:03', description: Null while still clocked in. }
+        minutes: { type: [integer, 'null'] }
+        method: { type: [string, 'null'], enum: [GEOFENCE, MANUAL, null] }
+        site: { type: [string, 'null'], description: The office clocked in at. }
+        note: { type: [string, 'null'], description: The admin's reason for a manual or corrected record. }
+        leave:
+          type: [object, 'null']
+          description: Approved leave on the date, worked or not.
+          properties:
+            type: { type: string, description: Leave type code. }
+            halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
+        holiday: { type: [string, 'null'], description: The holiday for their office on the date. }
+
+    DailyAttendanceReport:
+      type: object
+      required: [from, to, view, days]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        view: { type: string, enum: [daily] }
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, weekend, workingWeekend, holidays, rows, totals]
+            properties:
+              date: { $ref: '#/components/schemas/WorkDate' }
+              weekend: { type: boolean, description: A Saturday or Sunday off for every office reported on. }
+              workingWeekend:
+                type: boolean
+                description: A Saturday or Sunday the super admin made a working day (for at least one office reported on).
+              holidays:
+                type: array
+                description: Holidays on the date for the offices reported on (null office = every office).
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    officeId: { type: [integer, 'null'] }
+              rows: { type: array, items: { $ref: '#/components/schemas/AttendanceDayRow' } }
+              totals:
+                type: object
+                required: [employees, present, late, onLeave, holiday, absent]
+                properties:
+                  employees: { type: integer }
+                  present: { type: integer, description: Worked, late included. }
+                  late: { type: integer }
+                  onLeave: { type: integer, description: On leave and not working (half days included). }
+                  holiday: { type: integer }
+                  absent: { type: integer }
+
+    AttendanceRegister:
+      type: object
+      required: [from, to, view, dates, rows]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        view: { type: string, enum: [register] }
+        dates: { type: array, items: { $ref: '#/components/schemas/WorkDate' } }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [user, office, days, totals]
+            properties:
+              user: { $ref: '#/components/schemas/UserRef' }
+              office: { $ref: '#/components/schemas/OfficeRef' }
+              days:
+                type: array
+                description: One status per entry of `dates`.
+                items: { $ref: '#/components/schemas/DayStatus' }
+              totals:
+                type: object
+                description: Days per person; a half-day leave counts 0.5 leave and 0.5 absent.
+                additionalProperties: { type: number }
+
+    TaskDayRow:
+      type: object
+      required: [user, office, task, status, due, completedAt, onTime, overdue]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        task:
+          type: object
+          required: [id, title, priority]
+          properties:
+            id: { type: integer }
+            title: { type: string }
+            priority: { type: string, enum: [LOW, MEDIUM, HIGH] }
+        status: { type: string, enum: [TODO, IN_PROGRESS, COMPLETED, CARRIED_OVER] }
+        due: { type: string, example: '17:00', description: Local time it is due. }
+        completedAt: { type: [string, 'null'], format: date-time }
+        onTime: { type: [boolean, 'null'], description: Null until completed. }
+        overdue: { type: boolean }
+
+    DailyTaskReport:
+      type: object
+      required: [from, to, view, days]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        view: { type: string, enum: [daily] }
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, weekend, workingWeekend, holidays, rows, totals]
+            properties:
+              date: { $ref: '#/components/schemas/WorkDate' }
+              weekend: { type: boolean, description: A Saturday or Sunday off for every office reported on. }
+              workingWeekend:
+                type: boolean
+                description: A Saturday or Sunday the super admin made a working day (for at least one office reported on).
+              holidays:
+                type: array
+                description: Holidays on the date for the offices reported on (null office = every office).
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    officeId: { type: [integer, 'null'] }
+              rows: { type: array, items: { $ref: '#/components/schemas/TaskDayRow' } }
+              totals: { type: object, additionalProperties: { type: integer } }
+
+    LeaveDayRow:
+      type: object
+      required: [user, office, leaveId, status, leaveType, halfDay, from, to, reason]
+      properties:
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        leaveId: { type: integer }
+        status: { type: string, enum: [APPROVED, PENDING] }
+        leaveType:
+          type: object
+          properties:
+            code: { type: string }
+            name: { type: string }
+        halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        reason: { type: string }
+
+    DailyLeaveReport:
+      type: object
+      required: [from, to, view, days]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        view: { type: string, enum: [daily] }
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, weekend, workingWeekend, holidays, rows, totals]
+            properties:
+              date: { $ref: '#/components/schemas/WorkDate' }
+              weekend: { type: boolean, description: A Saturday or Sunday off for every office reported on. }
+              workingWeekend:
+                type: boolean
+                description: A Saturday or Sunday the super admin made a working day (for at least one office reported on).
+              holidays:
+                type: array
+                description: Holidays on the date for the offices reported on (null office = every office).
+                items:
+                  type: object
+                  properties:
+                    name: { type: string }
+                    officeId: { type: [integer, 'null'] }
+              rows: { type: array, items: { $ref: '#/components/schemas/LeaveDayRow' } }
+              totals: { type: object, additionalProperties: { type: integer } }
 
   responses:
     LeaveOne:

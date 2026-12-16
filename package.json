@@ -14,6 +14,7 @@
     "migrate": "tsx scripts/migrate.ts",
     "migrate:prod": "node dist/scripts/migrate.js",
     "seed": "tsx db/seed.ts",
+    "seed:demo": "tsx db/demo-data.ts",
     "seed:prod": "node dist/db/seed.js",
     "user:create": "tsx scripts/create-user.ts",
     "user:create:prod": "node dist/scripts/create-user.js",

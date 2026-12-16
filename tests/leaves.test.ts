@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closePool } from '../src/db/pool';
 import { pushService } from '../src/services/push.service';
-import { addDaysToWorkDate, todayWorkDate } from '../src/utils/time';
+import { addDaysToWorkDate, todayWorkDate, isWeekend } from '../src/utils/time';
 import { app, auth, createOffice, createUser, resetDb, type TestUser } from './helpers';
 
 let officeId: number;
@@ -62,6 +62,9 @@ describe('admin records leave', () => {
       fromDate: today,
       toDate: day(2),
       days: 3,
+      leaveDays: expect.any(Number), // working days among the three
+      leaveType: { id: expect.any(Number), name: 'Casual Leave', code: 'CL', isPaid: true },
+      halfDay: null,
       reason: 'Annual leave',
       status: 'APPROVED',
       createdUtc: expect.stringMatching(/Z$/),
@@ -94,7 +97,6 @@ describe('admin records leave', () => {
 
 describe('employee requests leave', () => {
   it('waits for approval, then counts as leave', async () => {
-    const notifyAdmins = vi.spyOn(pushService, 'notifyAllActive');
     const notifyUser = vi.spyOn(pushService, 'notifyUsers');
     const res = await ask(mark, today, day(1));
     expect(res.status).toBe(201);
@@ -104,12 +106,15 @@ describe('employee requests leave', () => {
       createdBy: { id: mark.id, name: 'Mark Tan' },
       reviewedBy: null,
     });
-    expect(notifyAdmins).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: 'Leave request',
-        data: expect.objectContaining({ type: 'LEAVE_REQUEST' }),
-      }),
-      ['ADMIN', 'SUPER_ADMIN'],
+    // The admins of Mark's office hear about it.
+    await vi.waitFor(() =>
+      expect(notifyUser).toHaveBeenCalledWith(
+        [admin.id],
+        expect.objectContaining({
+          title: 'Leave request',
+          data: expect.objectContaining({ type: 'LEAVE_REQUEST' }),
+        }),
+      ),
     );
     // Pending leave doesn't count yet.
     expect(await live(mark)).toBe('ABSENT');
@@ -196,7 +201,15 @@ describe('attendance history', () => {
     const res = await request(app).get('/api/v1/attendance/history').set(auth(mark));
     expect(res.status).toBe(200);
     expect(res.body.data.leaves).toEqual([
-      { id: expect.any(Number), fromDate: today, toDate: today, reason: 'Annual leave' },
+      {
+        id: expect.any(Number),
+        fromDate: today,
+        toDate: today,
+        reason: 'Annual leave',
+        leaveType: expect.objectContaining({ code: 'CL' }),
+        halfDay: null,
+        leaveDays: isWeekend(today) ? 0 : 1,
+      },
     ]);
   });
 });
