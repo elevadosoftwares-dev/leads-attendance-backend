@@ -1,0 +1,158 @@
+
+name: Leads Attendance CI/CD
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leads-attendance-production
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Build, Test and Deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      # 1. Get source code
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Node.js
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # 3. Install all dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # 4. Check code quality
+      - name: Lint
+        run: npm run lint
+
+      # 5. TypeScript validation
+      - name: Typecheck
+        run: npm run typecheck
+
+      # 6. Automated tests
+      - name: Run tests
+        run: npm test
+
+      # 7. Production build
+      - name: Build
+        run: npm run build
+
+      # 8. Package production build
+      - name: Package build
+        run: tar -czf dist.tar.gz dist/
+
+      # 9. Configure SSH
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      # 10. Transfer build to VPS
+      - name: Upload build
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+        run: |
+          scp -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -P "$VPS_PORT" \
+            dist.tar.gz \
+            "$VPS_USER@$VPS_HOST:/tmp/leads-attendance-dist-${GITHUB_RUN_ID}.tar.gz"
+
+      # 11. Deploy and restart application
+      - name: Deploy to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT }}
+          VPS_APP_PATH: ${{ secrets.VPS_APP_PATH }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes \
+            -p "$VPS_PORT" \
+            "$VPS_USER@$VPS_HOST" \
+            "APP_PATH='$VPS_APP_PATH' RUN_ID='$GITHUB_RUN_ID' bash -s" <<'REMOTE'
+          set -Eeuo pipefail
+
+          APP="$APP_PATH"
+          ARCHIVE="/tmp/leads-attendance-dist-${RUN_ID}.tar.gz"
+          STAGING="$APP/.deploy-staging-${RUN_ID}"
+          BACKUP="$APP/.deploy-backups/${RUN_ID}"
+
+          mkdir -p "$STAGING" "$APP/.deploy-backups"
+
+          tar -xzf "$ARCHIVE" -C "$STAGING"
+
+          test -f "$STAGING/dist/src/server.js"
+
+          mkdir -p "$BACKUP"
+
+          # Preserve the previous production build
+          mv "$APP/dist" "$BACKUP/dist"
+          mv "$STAGING/dist" "$APP/dist"
+
+          # Restart the existing PM2 process
+          if ! pm2 restart leads_attendance_backend --update-env; then
+            echo "PM2 restart failed. Rolling back."
+            rm -rf "$APP/dist"
+            mv "$BACKUP/dist" "$APP/dist"
+            pm2 restart leads_attendance_backend || true
+            exit 1
+          fi
+
+          # Verify application and database health
+          HEALTHY=false
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4000/api/v1/health/ >/dev/null; then
+              HEALTHY=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Health check failed. Rolling back."
+
+            rm -rf "$APP/dist"
+            mv "$BACKUP/dist" "$APP/dist"
+
+            pm2 restart leads_attendance_backend || true
+            exit 1
+          fi
+
+          rm -rf "$STAGING" "$ARCHIVE"
+
+          echo "Deployment successful!"
+          echo "Backup: $BACKUP/dist"
+          REMOTE
+
+      # 12. Cleanup temporary SSH credentials
+      - name: Cleanup SSH
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
