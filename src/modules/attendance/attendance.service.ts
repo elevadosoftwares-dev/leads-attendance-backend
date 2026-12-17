@@ -39,6 +39,7 @@ import { findUserById } from '../users/users.repository';
 import { correctionOf, shiftTimezone, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
 import * as repo from './attendance.repository';
 import * as breaksRepo from './breaks.repository';
+import { latestMissedClockOut, latestRequests, type MissedClockOutView } from './clockOutRequests.service';
 import * as devices from './device.service';
 import type { BackInInput, ClockInInput, ClockOutInput, StepOutInput } from './attendance.schemas';
 
@@ -152,6 +153,8 @@ export interface TodayView {
   weekendOff: boolean;
   /** Approved leave covering today: `halfDay` is AM/PM for a half day, null for the whole day. */
   leave: { halfDay: 'AM' | 'PM' | null } | null;
+  /** The latest shift of the last week that was closed because the person forgot to clock out, and its request. */
+  missedClockOut: MissedClockOutView | null;
 }
 
 /** Holiday and leave for one employee on a date. */
@@ -166,12 +169,13 @@ async function dayContext(userId: number, date: string) {
 
 export async function getToday(userId: number): Promise<TodayView> {
   const date = todayWorkDate();
-  const [office, offices, attendance, tasks, context] = await Promise.all([
+  const [office, offices, attendance, tasks, context, missedClockOut] = await Promise.all([
     requireOffice(userId),
     listClockInOffices(userId),
     attendanceStatus(userId, date),
     tasksRepo.listTasksForAssigneeOnDate(userId, date),
     dayContext(userId, date),
+    latestMissedClockOut(userId),
   ]);
   return {
     date,
@@ -188,6 +192,7 @@ export async function getToday(userId: number): Promise<TodayView> {
       preview: tasks.slice(0, 3).map(toTaskSummary),
     },
     ...context,
+    missedClockOut,
   };
 }
 
@@ -469,6 +474,7 @@ export async function getHistory(userId: number, month: string = currentMonth())
     listHolidays(from, to, officeIds),
     listWorkingWeekends(from, to, officeIds),
   ]);
+  const requests = await latestRequests(rows.filter((r) => r.MissedClockOut).map((r) => r.AttendanceId));
   const closed = rows.filter((r) => r.DurationMinutes !== null);
   const avgMinutes =
     closed.length === 0
@@ -493,6 +499,8 @@ export async function getHistory(userId: number, month: string = currentMonth())
       correction: correctionOf(r),
       timezone: shiftTimezone(r),
       breakMinutes: r.BreakMinutes ?? 0,
+      missedClockOut: Boolean(r.MissedClockOut),
+      clockOutRequest: requests.get(r.AttendanceId) ?? null,
     })),
     leaves: leaves.map((l) => ({
       id: l.id,

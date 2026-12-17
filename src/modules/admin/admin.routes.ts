@@ -3,6 +3,7 @@ import { asyncHandler } from '../../middleware/asyncHandler';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { idParam, validate } from '../../middleware/validate';
 import { adminAnnouncementsRouter } from '../announcements/announcements.routes';
+import { adminClockOutRequestsRouter } from '../attendance/attendance.routes';
 import { adminCalendarRouter } from '../holidays/calendar.routes';
 import { adminHolidaysRouter } from '../holidays/holidays.routes';
 import { adminLeaveTypesRouter, userLeaveBalanceHandler } from '../leaves/leave-types.routes';
@@ -39,6 +40,7 @@ adminRouter.use('/leave-types', adminLeaveTypesRouter);
 adminRouter.use('/holidays', adminHolidaysRouter);
 adminRouter.use('/calendar', adminCalendarRouter);
 adminRouter.use('/reports', adminReportsRouter);
+adminRouter.use('/clock-out-requests', adminClockOutRequestsRouter);
 
 adminRouter.get('/overview', validate({ query: officeQuery }), asyncHandler(controller.overview));
 adminRouter.get('/attendance/live', validate({ query: liveQuery }), asyncHandler(controller.liveAttendance));

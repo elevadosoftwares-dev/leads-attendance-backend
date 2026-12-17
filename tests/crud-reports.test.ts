@@ -544,9 +544,9 @@ describe('reports', () => {
       .trim()
       .split('\r\n');
     expect(lines[0]).toBe(
-      'Employee,Office,Present days,Late days,Manual records,Leave days,Absent days,Holidays,Total hours,Time away (hours),Average hours,Attendance %',
+      'Employee,Office,Present days,Late days,Missed clock-outs,Manual records,Leave days,Absent days,Holidays,Total hours,Time away (hours),Average hours,Attendance %',
     );
-    expect(lines[2]).toBe('Mark Tan,HQ,2,1,0,1,2,0,16.00,0.00,8.00,50');
+    expect(lines[2]).toBe('Mark Tan,HQ,2,1,0,0,1,2,0,16.00,0.00,8.00,50');
 
     for (const kind of ['tasks', 'leaves']) {
       const csv = await get(hqAdmin, `/admin/reports/${kind}?${range}&format=csv`);
@@ -657,13 +657,13 @@ describe('reports', () => {
     expect(daily.headers['content-disposition']).toContain(`attendance-daily-${monday}-to-${friday}.csv`);
     const rows = lines(daily.text);
     expect(rows[0]).toBe(
-      'Date,Day,Employee,Office,Status,Clock in,Clock out,Hours,Time away (hours),Method,Clocked in at,Leave,Holiday,Note',
+      'Date,Day,Employee,Office,Status,Clock in,Clock out,Missed clock-out,Hours,Time away (hours),Method,Clocked in at,Leave,Holiday,Note',
     );
     expect(rows).toHaveLength(1 + 5 * 2); // two HQ people, five weekdays
     expect(rows.find((r) => r.startsWith(`${day(0)},Mon,Mark Tan,`))).toMatch(
-      /^[^,]+,Mon,Mark Tan,HQ,Present,09:00,17:00,8.00,,App,(HQ)?,,,$/,
+      /^[^,]+,Mon,Mark Tan,HQ,Present,09:00,17:00,,8.00,,App,(HQ)?,,,$/,
     );
-    expect(rows).toContain(`${day(2)},Wed,Mark Tan,HQ,On leave,,,,,,,CL,,`);
+    expect(rows).toContain(`${day(2)},Wed,Mark Tan,HQ,On leave,,,,,,,,CL,,`);
 
     const register = await get(hqAdmin, `/admin/reports/attendance?${range}&view=register&format=csv`);
     expect(register.headers['content-disposition']).toContain(

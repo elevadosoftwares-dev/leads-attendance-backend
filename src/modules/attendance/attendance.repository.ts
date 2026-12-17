@@ -34,6 +34,8 @@ export interface AttendanceRow {
   OpenBreakReason: string | null;
   OpenBreakNote: string | null;
   OpenBreakStartUtc: Date | null;
+  /** Closed for the person because they forgot to clock out (see migration 017). */
+  MissedClockOut: boolean;
 }
 
 /** How a clock-in phone compared with the person's registered phone (see migration 014). */
@@ -46,7 +48,7 @@ const ATTENDANCE_COLUMNS = `
   (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = a.OfficeId) AS OfficeName,
   a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason, a.Timezone,
   a.InDeviceHash, a.InDeviceName, a.InDevicePlatform, a.InDeviceCheck,
-  a.OutDeviceHash, a.OutDeviceName, a.OutDevicePlatform, a.BreakMinutes,
+  a.OutDeviceHash, a.OutDeviceName, a.OutDevicePlatform, a.BreakMinutes, a.MissedClockOut,
   (SELECT b.Reason FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakReason,
   (SELECT b.Note FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakNote,
   (SELECT b.StartUtc FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakStartUtc,
@@ -251,6 +253,16 @@ export async function listHistory(userId: number, from: string, to: string): Pro
 }
 
 /** Open shifts whose work date is on or before `workDate` (for the auto clock-out job). */
+/** Flags a shift that was closed for the person because they forgot to clock out. */
+export async function markMissedClockOut(attendanceId: number, db?: Queryable): Promise<void> {
+  const request = await createRequest(db);
+  await request
+    .input('id', sql.Int, attendanceId)
+    .query(
+      'UPDATE dbo.Attendance SET MissedClockOut = 1, UpdatedUtc = SYSUTCDATETIME() WHERE AttendanceId = @id',
+    );
+}
+
 export async function listOpenShiftsUpTo(workDate: string): Promise<AttendanceRow[]> {
   const request = await createRequest();
   const result = await request

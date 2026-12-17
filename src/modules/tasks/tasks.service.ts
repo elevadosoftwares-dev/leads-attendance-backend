@@ -8,7 +8,13 @@ import { storage } from '../../services/storage.service';
 import { AppError } from '../../utils/AppError';
 import type { Paginated } from '../../utils/apiResponse';
 import { logger } from '../../utils/logger';
-import { combineWorkDateAndTime, nowUtc, toLocalTime, todayWorkDate } from '../../utils/time';
+import {
+  addDaysToWorkDate,
+  combineWorkDateAndTime,
+  nowUtc,
+  toLocalTime,
+  todayWorkDate,
+} from '../../utils/time';
 import { isAdminRole, type AuthUser } from '../auth/auth.types';
 import { adminIdsForOffice, officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
 import { findUserById, listActiveUsers } from '../users/users.repository';
@@ -242,12 +248,8 @@ export async function reviewTask(
         ? { dueUtc: part.DueUtc, dueWorkDate: partDate }
         : { dueUtc: combineWorkDateAndTime(today, toLocalTime(part.DueUtc)), dueWorkDate: today };
     await withTransaction((tx) => repo.reassignAssignment(taskId, input.userId, input.toUserId, due, tx));
-    void pushService.notifyUsers([input.userId], {
-      title: 'Task reassigned',
-      body: input.note ? `${task.Title}: ${input.note}` : `${task.Title} was given to someone else`,
-      data: { type: 'TASK_REASSIGNED', taskId: String(taskId) },
-    });
-    notifyAssignees([input.toUserId], taskId, task.Title, 'New task assigned');
+    await notifyRemoved([input.userId], taskId, task.Title, actor, input.note);
+    await notifyAssigned([input.toUserId], taskId, task.Title, actor, due, 'Task reassigned to you');
   }
   await emitTasksChanged([taskId]);
   return adminDetail(taskId);
@@ -345,6 +347,62 @@ function notifyAssignees(userIds: number[], taskId: number, title: string, headi
   });
 }
 
+/** "today at 17:00", "tomorrow at 09:30", "on 2026-12-24 at 17:00". */
+function dueText(dueUtc: Date, dueWorkDate: string): string {
+  const today = todayWorkDate();
+  const day =
+    dueWorkDate === today
+      ? 'today'
+      : dueWorkDate === addDaysToWorkDate(today, 1)
+        ? 'tomorrow'
+        : `on ${dueWorkDate}`;
+  return `${day} at ${toLocalTime(dueUtc)}`;
+}
+
+async function actorName(actor: AuthUser): Promise<string | null> {
+  return (await findUserById(actor.id).catch(() => null))?.Name ?? null;
+}
+
+/**
+ * Tells people a task is now theirs: "Inspect hub" · due today at 17:00 · from Sarah Lim. The push is not awaited;
+ * the assigner's name is looked up first so the message is complete.
+ */
+async function notifyAssigned(
+  userIds: number[],
+  taskId: number,
+  title: string,
+  actor: AuthUser,
+  due: { dueUtc: Date; dueWorkDate: string },
+  heading = 'New task assigned',
+): Promise<void> {
+  if (userIds.length === 0) return;
+  const from = await actorName(actor);
+  void pushService.notifyUsers(userIds, {
+    title: heading,
+    body: `"${title}" · due ${dueText(due.dueUtc, due.dueWorkDate)}${from ? ` · from ${from}` : ''}`,
+    data: { type: 'TASK', taskId: String(taskId) },
+  });
+}
+
+/** Tells people a task was taken off them. */
+async function notifyRemoved(
+  userIds: number[],
+  taskId: number,
+  title: string,
+  actor: AuthUser,
+  note?: string | null,
+) {
+  if (userIds.length === 0) return;
+  const by = await actorName(actor);
+  void pushService.notifyUsers(userIds, {
+    title: 'Task reassigned',
+    body: note
+      ? `"${title}": ${note}`
+      : `"${title}" was given to someone else${by ? ` by ${by}` : ''}. You don't need to do it.`,
+    data: { type: 'TASK_REASSIGNED', taskId: String(taskId) },
+  });
+}
+
 export async function createTask(actor: AuthUser, input: CreateTaskInput): Promise<TaskDetail> {
   const assignees = await resolveAssignees(actor, input);
   const taskId = await withTransaction((tx) =>
@@ -363,7 +421,10 @@ export async function createTask(actor: AuthUser, input: CreateTaskInput): Promi
     ),
   );
   // Assignees always hear about a new task; `notify` is accepted for older clients but ignored.
-  notifyAssignees(assignees, taskId, input.title, 'New task assigned');
+  await notifyAssigned(assignees, taskId, input.title, actor, {
+    dueUtc: combineWorkDateAndTime(input.dueDate, input.dueTime),
+    dueWorkDate: input.dueDate,
+  });
   await emitTasksChanged([taskId]);
   return adminDetail(taskId);
 }
@@ -432,6 +493,9 @@ export async function updateTask(
     changes.dueWorkDate = dueDate;
   }
 
+  const before = assignees
+    ? ((await repo.listAssignees([taskId])).get(taskId) ?? []).map((a) => a.UserId)
+    : [];
   const added = await withTransaction(async (tx): Promise<number[]> => {
     await repo.updateTask(taskId, changes, tx);
     return assignees ? repo.setAssignees(taskId, assignees, tx) : [];
@@ -439,7 +503,17 @@ export async function updateTask(
 
   const updated = await adminDetail(taskId);
   // New assignees are always told; everyone else hears about edits only with `notify: true`.
-  notifyAssignees(added, taskId, updated.title, 'New task assigned');
+  await notifyAssigned(added, taskId, updated.title, actor, {
+    dueUtc: changes.dueUtc ?? task.DueUtc,
+    dueWorkDate: changes.dueWorkDate ?? fromDateColumn(task.DueWorkDate),
+  });
+  const current = new Set(updated.assignees.map((a) => a.id));
+  await notifyRemoved(
+    before.filter((id) => !current.has(id)),
+    taskId,
+    updated.title,
+    actor,
+  );
   if (input.notify) {
     const others = updated.assignees.map((a) => a.id).filter((id) => !added.includes(id));
     notifyAssignees(others, taskId, updated.title, 'Task updated');

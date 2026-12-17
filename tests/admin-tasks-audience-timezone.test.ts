@@ -271,7 +271,7 @@ describe('changing the company timezone', () => {
     expect(later.body.data.timezone).toBe('Asia/Kolkata');
   });
 
-  it('closes a forgotten shift at 23:59 of the timezone it was clocked in under', async () => {
+  it('closes a forgotten shift after 23:59, at the shift end, in the timezone it was clocked in under', async () => {
     const yesterday = addDaysToWorkDate(today, -1);
     const pool = await getPool();
     const clockIn = combineWorkDateAndTime(yesterday, '09:00', 'Asia/Singapore');
@@ -298,6 +298,8 @@ describe('changing the company timezone', () => {
       'SELECT ClockOutUtc AS v FROM dbo.Attendance WHERE AttendanceId = @id',
       (r) => r.input('id', sql.Int, shiftId),
     );
-    expect(closedAt.toISOString()).toBe(sgMidnight.toISOString());
+    expect(closedAt.toISOString()).toBe(
+      combineWorkDateAndTime(yesterday, '18:00', 'Asia/Singapore').toISOString(),
+    );
   });
 });

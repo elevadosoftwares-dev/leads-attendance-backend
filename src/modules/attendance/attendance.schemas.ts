@@ -61,6 +61,22 @@ export const stepOutBody = z.object({
 /** Coming back in: a fix inside the office geofence, like a clock-in. */
 export const backInBody = z.object({ ...locationFields, device: deviceField });
 
+/** Asking for the real clock-out time of a shift that was closed for the person (missed clock-out). */
+export const clockOutRequestBody = z.object({
+  clockOutUtc: z.string().datetime({ offset: true, message: 'must be an ISO-8601 timestamp' }),
+  reason: z.string().trim().min(3, 'say briefly why').max(500),
+});
+
+export const clockOutRequestsQuery = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'),
+  officeId: z.coerce.number().int().positive().optional(),
+});
+
+export const clockOutReviewBody = z.object({
+  decision: z.enum(['APPROVE', 'REJECT']),
+  note: z.string().trim().max(500).nullish(),
+});
+
 export const historyQuery = z.object({
   month: z
     .string()

@@ -50,6 +50,8 @@ export interface AttendanceDayRow extends PersonColumns {
   minutes: number | null;
   /** Minutes away on breaks (step out / back in); null when not worked. */
   awayMinutes: number | null;
+  /** The person forgot to clock out; the shift was closed at their shift end (or the time later approved). */
+  missedClockOut: boolean;
   method: 'GEOFENCE' | 'MANUAL' | null;
   /** The office clocked in at. */
   site: string | null;
@@ -262,6 +264,7 @@ export async function dailyAttendanceReport(
           clockOut: r?.ClockOutUtc ? toLocalTime(r.ClockOutUtc, shiftTimezone(r)) : null,
           minutes: r?.Minutes ?? null,
           awayMinutes: r ? (r.BreakMinutes ?? 0) : null,
+          missedClockOut: Boolean(r?.MissedClockOut),
           method: r?.Method ?? null,
           site: r?.SiteName ?? null,
           note: r ? (r.EditReason ?? r.ManualReason) : null,
@@ -463,6 +466,7 @@ export function dailyAttendanceCsv(report: DailyAttendanceReport): string {
         STATUS_LABEL[r.status],
         r.clockIn ?? '',
         r.clockOut ?? '',
+        r.missedClockOut ? 'Yes' : '',
         hours(r.minutes),
         r.awayMinutes ? hours(r.awayMinutes) : '',
         r.method ? title(r.method === 'GEOFENCE' ? 'APP' : r.method) : '',
@@ -481,6 +485,7 @@ export function dailyAttendanceCsv(report: DailyAttendanceReport): string {
       'Status',
       'Clock in',
       'Clock out',
+      'Missed clock-out',
       'Hours',
       'Time away (hours)',
       'Method',

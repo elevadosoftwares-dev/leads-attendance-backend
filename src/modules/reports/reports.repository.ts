@@ -30,6 +30,8 @@ export interface ReportAttendanceRow {
   Minutes: number | null;
   /** Minutes away on finished breaks. */
   BreakMinutes: number;
+  /** Closed for the person because they forgot to clock out. */
+  MissedClockOut: boolean;
 }
 
 export async function listAttendanceInRange(
@@ -43,7 +45,7 @@ export async function listAttendanceInRange(
     .input('from', sql.Date, dateParam(from))
     .input('to', sql.Date, dateParam(to))
     .query<ReportAttendanceRow>(
-      `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.BreakMinutes,
+      `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.BreakMinutes, a.MissedClockOut,
               CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END AS Minutes
          FROM dbo.Attendance a JOIN dbo.Users u ON u.UserId = a.UserId
         WHERE a.WorkDate BETWEEN @from AND @to AND u.IsActive = 1 AND u.Role = N'EMPLOYEE' AND ${offices}`,
@@ -155,7 +157,7 @@ export async function listAttendanceDetailInRange(
     .input('to', sql.Date, dateParam(to))
     .query<ReportAttendanceDetailRow>(
       `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.ClockInUtc, a.ClockOutUtc, a.ManualReason, a.EditReason,
-              a.Timezone, a.BreakMinutes,
+              a.Timezone, a.BreakMinutes, a.MissedClockOut,
               s.Name AS SiteName,
               CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END AS Minutes
          FROM dbo.Attendance a

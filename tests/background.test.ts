@@ -203,7 +203,7 @@ describe('shift reminder job', () => {
 });
 
 describe('auto clock-out job', () => {
-  it('closes open shifts at 23:59 SG with a placeholder report', async () => {
+  it('closes forgotten shifts after 23:59 SG, at the shift end, with a placeholder report', async () => {
     const markShift = await createAttendance({
       userId: mark.id,
       workDate: yesterday,
@@ -223,7 +223,13 @@ describe('auto clock-out job', () => {
       'SELECT ClockOutUtc FROM dbo.Attendance WHERE AttendanceId = @id',
       (r) => r.input('id', markShift),
     );
-    expect(clockOut.toISOString()).toBe(combineWorkDateAndTime(yesterday, '23:59').toISOString());
+    // At the shift end (18:00 by default), not 23:59: a forgotten clock-out adds no hours.
+    expect(clockOut.toISOString()).toBe(combineWorkDateAndTime(yesterday, '18:00').toISOString());
+    expect(
+      await scalar<boolean>('SELECT MissedClockOut FROM dbo.Attendance WHERE AttendanceId = @id', (r) =>
+        r.input('id', markShift),
+      ),
+    ).toBe(true);
     expect(
       await scalar<string>('SELECT Summary FROM dbo.DailyReports WHERE AttendanceId = @id', (r) =>
         r.input('id', markShift),

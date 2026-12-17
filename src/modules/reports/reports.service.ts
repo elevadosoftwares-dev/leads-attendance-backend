@@ -42,6 +42,8 @@ export interface AttendanceReportRow extends PersonColumns {
   totalMinutes: number;
   /** Minutes away on breaks (step out / back in). */
   awayMinutes: number;
+  /** Shifts closed for the person because they forgot to clock out. */
+  missedClockOuts: number;
   /** Average over closed shifts. */
   avgMinutes: number;
   /** present / (present + absent), as a percentage. */
@@ -183,6 +185,7 @@ export async function attendanceReport(actor: AuthUser, range: ReportRange): Pro
       holidays: scheduled.length - workDays.length,
       totalMinutes,
       awayMinutes: mine.reduce((t, a) => t + (a.BreakMinutes ?? 0), 0),
+      missedClockOuts: mine.filter((a) => a.MissedClockOut).length,
       avgMinutes: closed.length === 0 ? 0 : Math.round(totalMinutes / closed.length),
       attendanceRate: percent(workedOnWorkDays, workedOnWorkDays + absent),
     };
@@ -211,6 +214,7 @@ export async function attendanceReport(actor: AuthUser, range: ReportRange): Pro
       holidays,
       totalMinutes,
       awayMinutes: sum(rows, 'awayMinutes'),
+      missedClockOuts: sum(rows, 'missedClockOuts'),
       avgMinutes: closedShifts.length === 0 ? 0 : Math.round(totalMinutes / closedShifts.length),
       attendanceRate: percent(workedOnWorkDaysTotal, workedOnWorkDaysTotal + totalAbsent),
     },
@@ -344,6 +348,7 @@ export function attendanceCsv(report: AttendanceReport): string {
       'Office',
       'Present days',
       'Late days',
+      'Missed clock-outs',
       'Manual records',
       'Leave days',
       'Absent days',
@@ -358,6 +363,7 @@ export function attendanceCsv(report: AttendanceReport): string {
       r.office.name,
       r.present,
       r.late,
+      r.missedClockOuts,
       r.manual,
       r.leave,
       r.absent,

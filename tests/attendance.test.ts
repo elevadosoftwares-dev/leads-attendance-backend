@@ -541,6 +541,8 @@ describe('GET /attendance/history', () => {
       // Records made before shifts stored their timezone use the current company timezone.
       timezone: 'Asia/Singapore',
       breakMinutes: 0,
+      missedClockOut: false,
+      clockOutRequest: null,
     });
     expect(res.body.data.days[0].durationMinutes).toBeNull();
   });

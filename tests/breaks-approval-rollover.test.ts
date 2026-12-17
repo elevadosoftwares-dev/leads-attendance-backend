@@ -278,7 +278,10 @@ describe('task approval', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.assignees.map((a: { id: number }) => a.id)).toEqual([john.id]);
     expect(res.body.data.status).toBe('TODO');
-    expect(notify).toHaveBeenCalledWith([john.id], expect.objectContaining({ title: 'New task assigned' }));
+    expect(notify).toHaveBeenCalledWith(
+      [john.id],
+      expect.objectContaining({ title: 'Task reassigned to you' }),
+    );
     expect(notify).toHaveBeenCalledWith(
       [mark.id],
       expect.objectContaining({ data: expect.objectContaining({ type: 'TASK_REASSIGNED' }) }),

@@ -305,6 +305,10 @@ describe('admin tasks', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith([mark.id], expect.objectContaining({ title: 'New task assigned' }));
     expect(spy.mock.calls[0]![1].data).toEqual({ type: 'TASK', taskId: String(res.body.data.id) });
+    // Says what, when and from whom.
+    expect(spy.mock.calls[0]![1].body).toMatch(
+      /^"Eddy current inspection: B737 wheel hub" · due .+ at \d{2}:\d{2} · from Admin$/,
+    );
   });
 
   it('notifies a new assignee on reassignment, other edits only with notify=true', async () => {
@@ -317,8 +321,19 @@ describe('admin tasks', () => {
     expect(spy).not.toHaveBeenCalled();
     await patch({ title: 'Renamed again', notify: true });
     expect(spy).toHaveBeenLastCalledWith([mark.id], expect.objectContaining({ title: 'Task updated' }));
+    spy.mockClear();
     await patch({ assigneeId: john.id });
-    expect(spy).toHaveBeenLastCalledWith([john.id], expect.objectContaining({ title: 'New task assigned' }));
+    expect(spy).toHaveBeenCalledWith([john.id], expect.objectContaining({ title: 'New task assigned' }));
+    // The person taken off is told too.
+    expect(spy).toHaveBeenCalledWith(
+      [mark.id],
+      expect.objectContaining({
+        title: 'Task reassigned',
+        body: '"Renamed again" was given to someone else by Admin. You don\'t need to do it.',
+        data: { type: 'TASK_REASSIGNED', taskId: String(body.data.id) },
+      }),
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 
   it('validates input and the assignee', async () => {

@@ -91,6 +91,27 @@ export async function endBreak(
     );
 }
 
+/**
+ * Recounts a closed shift's BreakMinutes, counting only time away up to its clock-out (after a missed clock-out
+ * was closed early, or the clock-out time was corrected).
+ */
+export async function recountBreakMinutes(attendanceId: number, db?: Queryable): Promise<void> {
+  const request = await createRequest(db);
+  await request.input('id', sql.Int, attendanceId).query(
+    `UPDATE a
+        SET BreakMinutes = ISNULL(x.Minutes, 0), UpdatedUtc = SYSUTCDATETIME()
+       FROM dbo.Attendance a
+       OUTER APPLY (
+         SELECT (SUM(DATEDIFF(SECOND, b.StartUtc,
+                     CASE WHEN b.EndUtc > s.ClockOutUtc THEN s.ClockOutUtc ELSE b.EndUtc END)) + 30) / 60 AS Minutes
+           FROM dbo.AttendanceBreaks b
+           JOIN dbo.Attendance s ON s.AttendanceId = b.AttendanceId
+          WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NOT NULL AND b.StartUtc < s.ClockOutUtc
+       ) x
+      WHERE a.AttendanceId = @id AND a.ClockOutUtc IS NOT NULL`,
+  );
+}
+
 /** Breaks of these shifts, oldest first. */
 export async function listBreaks(attendanceIds: number[]): Promise<Map<number, BreakRow[]>> {
   const map = new Map<number, BreakRow[]>();

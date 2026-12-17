@@ -26,6 +26,11 @@ export interface AttendanceDto {
   breakMinutes: number;
   /** The break in progress when the person has stepped out of an open shift. */
   onBreak: OpenBreakDto | null;
+  /**
+   * The person forgot to clock out and the shift was closed for them at their shift end. Stays true after a
+   * correction (see `correction` for who changed the time).
+   */
+  missedClockOut: boolean;
 }
 
 export interface OpenBreakDto {
@@ -65,6 +70,7 @@ export function toAttendanceDto(row: AttendanceRow): AttendanceDto {
     correction: correctionOf(row),
     timezone: shiftTimezone(row),
     breakMinutes: row.BreakMinutes ?? 0,
+    missedClockOut: Boolean(row.MissedClockOut),
     onBreak:
       row.OpenBreakReason && row.OpenBreakStartUtc
         ? { reason: row.OpenBreakReason, note: row.OpenBreakNote, startUtc: isoUtc(row.OpenBreakStartUtc) }

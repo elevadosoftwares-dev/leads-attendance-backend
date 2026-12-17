@@ -399,7 +399,10 @@ describe('teams and group tasks', () => {
     expect(res.body.data.progress).toEqual({ completed: 0, total: 2 });
     expect(notify).toHaveBeenCalledWith([john.id], expect.objectContaining({ title: 'New task assigned' }));
 
+    notify.mockClear();
     const removed = await patch(hqAdmin, `/admin/tasks/${id}`, { assigneeIds: [john.id] });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith([mark.id], expect.objectContaining({ title: 'Task reassigned' }));
     expect(removed.body.data.assignees.map((a: { id: number }) => a.id)).toEqual([john.id]);
     expect((await get(mark, `/tasks/${id}`)).status).toBe(403);
     expect((await patch(hqAdmin, `/admin/tasks/${id}`, { assigneeIds: [lisa.id] })).status).toBe(400);

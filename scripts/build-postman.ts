@@ -17,6 +17,7 @@ import request from 'supertest';
 import YAML from 'yaml';
 import { closePool } from '../src/db/pool';
 import { recreateTestDatabase, runMigrations } from '../src/db/migrator';
+import { runAutoClockOut } from '../src/jobs/autoClockOut.job';
 import { addDaysToWorkDate, combineWorkDateAndTime, todayWorkDate } from '../src/utils/time';
 import {
   OFFICE,
@@ -388,6 +389,14 @@ async function main() {
     clockInUtc: new Date(Date.now() - 2 * 3600_000),
     isLate: true,
   });
+  // Mark forgot to clock out three days ago: the night job closed it at his shift end.
+  const missedDay = addDaysToWorkDate(today, -3);
+  const missedShift = await createAttendance({
+    userId: mark.id,
+    workDate: missedDay,
+    clockInUtc: combineWorkDateAndTime(missedDay, '09:00'),
+  });
+  await runAutoClockOut(combineWorkDateAndTime(addDaysToWorkDate(missedDay, 1), '00:05'));
   const markTask = await createTask({
     assigneeId: mark.id,
     createdBy: admin.id,
@@ -816,6 +825,68 @@ async function main() {
     query: { month: today.slice(0, 7) },
     auth: 'employee',
     expect: 200,
+  });
+  const clockOutRequest = await exec({
+    op: 'requestClockOutCorrection',
+    folder: 'Attendance (employee)',
+    name: 'Ask for the real clock-out time (missed clock-out)',
+    method: 'post',
+    path: '/attendance/:id/clock-out-request',
+    params: { id: missedShift },
+    auth: 'employee',
+    body: {
+      clockOutUtc: combineWorkDateAndTime(missedDay, '19:15').toISOString().replace('.000', ''),
+      reason: 'Stayed for the engine run-up and forgot to clock out',
+    },
+    expect: 201,
+  });
+  await exec({
+    op: 'requestClockOutCorrection',
+    folder: 'Attendance (employee)',
+    name: 'Already waiting',
+    exampleFor: 'Ask for the real clock-out time (missed clock-out)',
+    method: 'post',
+    path: '/attendance/:id/clock-out-request',
+    params: { id: missedShift },
+    auth: 'employee',
+    body: {
+      clockOutUtc: combineWorkDateAndTime(missedDay, '19:15').toISOString().replace('.000', ''),
+      reason: 'Asking again',
+    },
+    expect: 409,
+  });
+  await exec({
+    op: 'adminListClockOutRequests',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Clock-out corrections waiting',
+    method: 'get',
+    path: '/admin/clock-out-requests',
+    query: { status: 'PENDING' },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminReviewClockOutRequest',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Approve a clock-out correction',
+    method: 'post',
+    path: '/admin/clock-out-requests/:id/review',
+    params: { id: clockOutRequest.data.id },
+    auth: 'admin',
+    body: { decision: 'APPROVE', note: null },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminReviewClockOutRequest',
+    folder: 'Admin: attendance, reports and leaves',
+    name: 'Already answered',
+    exampleFor: 'Approve a clock-out correction',
+    method: 'post',
+    path: '/admin/clock-out-requests/:id/review',
+    params: { id: clockOutRequest.data.id },
+    auth: 'admin',
+    body: { decision: 'REJECT', note: 'Gate log shows 18:05' },
+    expect: 409,
   });
 
   // Admin: tasks

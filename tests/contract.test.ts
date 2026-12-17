@@ -26,7 +26,7 @@ afterAll(async () => {
 
 describe('OpenAPI contract', () => {
   it('documents every endpoint in the contract', () => {
-    expect(operations).toHaveLength(97);
+    expect(operations).toHaveLength(100);
   });
 
   it.each(operations)('$method $route is implemented', async ({ method, route, isPublic }) => {

@@ -413,6 +413,20 @@ paths:
                             description: Approved leave covering today; `halfDay` AM/PM for a half day.
                             properties:
                               halfDay: { type: [string, 'null'], enum: [AM, PM, null] }
+                          missedClockOut:
+                            description: |
+                              The latest shift of the last 7 days that was closed because you forgot to clock out
+                              (at your shift end), and the latest request to correct it. Show a warning while
+                              `request` is null.
+                            oneOf:
+                              - type: object
+                                required: [attendance, request]
+                                properties:
+                                  attendance: { $ref: '#/components/schemas/Attendance' }
+                                  request:
+                                    oneOf:
+                                      [{ $ref: '#/components/schemas/ClockOutRequest' }, { type: 'null' }]
+                              - type: 'null'
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -680,6 +694,49 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '422': { $ref: '#/components/responses/LocationRejected' }
+
+  /attendance/{id}/clock-out-request:
+    post:
+      tags: [Attendance]
+      operationId: requestClockOutCorrection
+      summary: Ask for the real clock-out time of a missed clock-out (EMPLOYEE)
+      description: |
+        When you forget to clock out, the shift is closed for you after 23:59 at your scheduled shift end and flagged
+        `missedClockOut`. Within 7 days you can ask for the time you really left; your admin approves it (the shift
+        then ends at that time) or rejects it with a note. One request can wait per shift; after a rejection you may
+        ask again. The time must be after your clock-in, not in the future, and within 24 hours of the clock-in.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clockOutUtc, reason]
+              properties:
+                clockOutUtc: { type: string, format: date-time, example: '2026-12-16T11:15:00Z' }
+                reason: { type: string, minLength: 3, maxLength: 500, example: 'Stayed for the audit' }
+      responses:
+        '201':
+          description: Request sent to your admin
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/ClockOutRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `NOT_MISSED_CLOCK_OUT` (the shift was clocked out normally), `REQUEST_PENDING` (already waiting),
+            `ALREADY_CORRECTED` (approved before) or `REQUEST_WINDOW_CLOSED` (older than 7 days).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
 
   /attendance/history:
     get:
@@ -1191,6 +1248,74 @@ paths:
                       data: { $ref: '#/components/schemas/Overview' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/clock-out-requests:
+    get:
+      tags: [Admin]
+      operationId: adminListClockOutRequests
+      summary: Missed clock-out corrections asked for (ADMIN)
+      description: People of the offices you manage. Waiting ones oldest first; answered ones newest first.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, APPROVED, REJECTED], default: PENDING }
+        - name: officeId
+          in: query
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/ClockOutRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/clock-out-requests/{id}/review:
+    post:
+      tags: [Admin]
+      operationId: adminReviewClockOutRequest
+      summary: Approve or reject a clock-out correction (ADMIN)
+      description: |
+        APPROVE moves the shift's clock-out to the requested time (recorded as a correction by you). REJECT needs a
+        note and keeps the time. The person is notified either way.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [APPROVE, REJECT] }
+                note: { type: [string, 'null'], maxLength: 500, description: Required to reject. }
+      responses:
+        '200':
+          description: Answered
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/ClockOutRequest' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`REQUEST_NOT_PENDING`: already answered'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
 
   /admin/attendance/live:
     get:
@@ -3313,6 +3438,51 @@ components:
                 note: { type: [string, 'null'] }
                 startUtc: { type: string, format: date-time }
             - type: 'null'
+        missedClockOut:
+          type: boolean
+          description: |
+            You forgot to clock out and the shift was closed for you after 23:59, at your scheduled shift end (never
+            later, so no extra hours). Stays true after a correction; see `correction`.
+
+    ClockOutRequest:
+      type: object
+      required:
+        [
+          id,
+          attendanceId,
+          user,
+          workDate,
+          clockInUtc,
+          recordedClockOutUtc,
+          requestedClockOutUtc,
+          reason,
+          status,
+        ]
+      properties:
+        id: { type: integer }
+        attendanceId: { type: integer }
+        user: { $ref: '#/components/schemas/NamedRef' }
+        workDate: { $ref: '#/components/schemas/WorkDate' }
+        clockInUtc: { type: string, format: date-time }
+        recordedClockOutUtc:
+          type: string
+          format: date-time
+          description: The clock-out when the request was made (the automatic one).
+        requestedClockOutUtc: { type: string, format: date-time }
+        reason: { type: string }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        reviewedBy: { oneOf: [{ $ref: '#/components/schemas/NamedRef' }, { type: 'null' }] }
+        reviewedUtc: { type: [string, 'null'], format: date-time }
+        reviewNote: { type: [string, 'null'] }
+        createdUtc: { type: string, format: date-time }
+        timezone: { type: string, description: IANA timezone of the shift's local times. }
+
+    NamedRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer }
+        name: { type: string }
 
     BreakReason:
       type: string
@@ -3339,6 +3509,10 @@ components:
         id: { type: integer, description: The attendance record (for an admin to correct or delete it). }
         manualReason: { type: [string, 'null'] }
         correction: { oneOf: [{ $ref: '#/components/schemas/AttendanceCorrection' }, { type: 'null' }] }
+        missedClockOut: { type: boolean, description: See Attendance.missedClockOut. }
+        clockOutRequest:
+          description: The latest correction request for a missed clock-out.
+          oneOf: [{ $ref: '#/components/schemas/ClockOutRequest' }, { type: 'null' }]
 
     TaskSummary:
       type: object
@@ -3715,7 +3889,7 @@ components:
         body: { type: string }
         type:
           type: [string, 'null']
-          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SUSPICIOUS_CLOCK_IN, TASK_REVIEW, TASK_REASSIGNED, TASKS_CARRIED_OVER, TASK_DUE_SOON, TASK_OVERDUE, ...).
+          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SUSPICIOUS_CLOCK_IN, TASK_REVIEW, TASK_REASSIGNED, TASKS_CARRIED_OVER, TASK_DUE_SOON, TASK_OVERDUE, MISSED_CLOCK_OUT, CLOCK_OUT_REQUEST, CLOCK_OUT_REVIEWED, ...).
           example: TASK
         data:
           type: object
@@ -3769,6 +3943,9 @@ components:
         holidays: { type: integer, description: Holidays for the person's office on weekdays up to today. }
         totalMinutes: { type: integer, description: Worked minutes; time away (breaks) is not counted. }
         awayMinutes: { type: integer, description: Minutes away on breaks (step out / back in). }
+        missedClockOuts:
+          type: integer
+          description: Shifts closed for the person because they forgot to clock out (counted to the shift end).
         avgMinutes: { type: integer, description: Average over closed shifts. }
         attendanceRate: { type: integer, description: 'Worked working days / (worked + absent), %.' }
 
@@ -3884,6 +4061,8 @@ components:
         clockOut: { type: [string, 'null'], example: '18:03', description: Null while still clocked in. }
         minutes: { type: [integer, 'null'], description: Worked minutes (time away not counted). }
         awayMinutes: { type: [integer, 'null'], description: Minutes away on breaks; null when not worked. }
+        missedClockOut:
+          { type: boolean, description: The person forgot to clock out (closed at their shift end). }
         method: { type: [string, 'null'], enum: [GEOFENCE, MANUAL, null] }
         site: { type: [string, 'null'], description: The office clocked in at. }
         note: { type: [string, 'null'], description: The admin's reason for a manual or corrected record. }

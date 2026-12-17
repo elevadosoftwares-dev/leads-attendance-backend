@@ -225,6 +225,7 @@ describe('POST /admin/attendance/manual', () => {
       timezone: 'Asia/Singapore',
       breakMinutes: 0,
       onBreak: null,
+      missedClockOut: false,
     });
     expect(await scalar<number>('SELECT CreatedBy FROM dbo.Attendance')).toBe(admin.id);
     expect(await scalar<string>('SELECT ManualReason FROM dbo.Attendance')).toBe('Phone battery died');
