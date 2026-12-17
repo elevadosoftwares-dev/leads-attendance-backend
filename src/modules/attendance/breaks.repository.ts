@@ -57,7 +57,8 @@ export async function insertBreak(
 
 /**
  * Ends a break at `endUtc` (never before it started) and adds its minutes to the shift's BreakMinutes, which is
- * taken off the worked time.
+ * taken off the worked time. Elapsed seconds, rounded to the nearest minute (DATEDIFF(MINUTE) counts minute
+ * boundaries crossed, so a 40-minute break could read 39 or 41).
  */
 export async function endBreak(
   breakId: number,
@@ -81,7 +82,7 @@ export async function endBreak(
               EndLat = @lat, EndLng = @lng, EndAccuracy = @accuracy, EndDistanceMeters = @distance
         WHERE BreakId = @id AND EndUtc IS NULL;
        UPDATE a
-          SET BreakMinutes = (SELECT ISNULL(SUM(DATEDIFF(MINUTE, b.StartUtc, b.EndUtc)), 0)
+          SET BreakMinutes = (SELECT (ISNULL(SUM(DATEDIFF(SECOND, b.StartUtc, b.EndUtc)), 0) + 30) / 60
                                 FROM dbo.AttendanceBreaks b
                                WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NOT NULL),
               UpdatedUtc = SYSUTCDATETIME()
