@@ -34,6 +34,10 @@ export async function deactivate(req: Request, res: Response) {
   ok(res, await usersService.deactivateUser(currentUser(req), parsedParams<IdParams>(req).id));
 }
 
+export async function resetDevice(req: Request, res: Response) {
+  ok(res, await usersService.resetDevice(currentUser(req), parsedParams<IdParams>(req).id));
+}
+
 export async function reactivate(req: Request, res: Response) {
   ok(res, await usersService.reactivateUser(currentUser(req), parsedParams<IdParams>(req).id));
 }

@@ -95,7 +95,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"status\": \"ok\",\n    \"database\": \"up\",\n    \"timeUtc\": \"2026-12-16T10:02:51Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"status\": \"ok\",\n    \"database\": \"up\",\n    \"timeUtc\": \"2026-12-16T13:01:53Z\"\n  }\n}"
             }
           ]
         }
@@ -1129,7 +1129,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"items\": [\n      {\n        \"id\": 26,\n        \"title\": \"New sign-up awaiting approval\",\n        \"body\": \"Unknown Person (unknown.person@gmail.com) · LEADS Office Geofence\",\n        \"type\": \"USER_PENDING\",\n        \"data\": {\n          \"type\": \"USER_PENDING\",\n          \"userId\": \"8\"\n        },\n        \"createdUtc\": \"2026-12-16T10:02:54Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 21,\n        \"title\": \"Leave request changed\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-06 to 2027-01-07 (Family function (sister’s wedding))\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"2\"\n        },\n        \"createdUtc\": \"2026-12-16T10:02:54Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 19,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-15, 1 day (Errands)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"4\"\n        },\n        \"createdUtc\": \"2026-12-16T10:02:54Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 17,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-13 (morning), 0.5 days (Doctor)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"3\"\n        },\n        \"createdUtc\": \"2026-12-16T10:02:54Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 15,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-06 to 2027-01-07, 2 days (Family function)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"2\"\n        },\n        \"createdUtc\": \"2026-12-16T10:02:54Z\",\n        \"readUtc\": null\n      }\n    ],\n    \"page\": 1,\n    \"pageSize\": 5,\n    \"total\": 7,\n    \"unread\": 7\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"items\": [\n      {\n        \"id\": 26,\n        \"title\": \"New sign-up awaiting approval\",\n        \"body\": \"Unknown Person (unknown.person@gmail.com) · LEADS Office Geofence\",\n        \"type\": \"USER_PENDING\",\n        \"data\": {\n          \"type\": \"USER_PENDING\",\n          \"userId\": \"8\"\n        },\n        \"createdUtc\": \"2026-12-16T13:01:57Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 21,\n        \"title\": \"Leave request changed\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-06 to 2027-01-07 (Family function (sister’s wedding))\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"2\"\n        },\n        \"createdUtc\": \"2026-12-16T13:01:57Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 19,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-15, 1 day (Errands)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"4\"\n        },\n        \"createdUtc\": \"2026-12-16T13:01:57Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 17,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-13 (morning), 0.5 days (Doctor)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"3\"\n        },\n        \"createdUtc\": \"2026-12-16T13:01:57Z\",\n        \"readUtc\": null\n      },\n      {\n        \"id\": 15,\n        \"title\": \"Leave request\",\n        \"body\": \"Mark Tan: Casual Leave, 2027-01-06 to 2027-01-07, 2 days (Family function)\",\n        \"type\": \"LEAVE_REQUEST\",\n        \"data\": {\n          \"type\": \"LEAVE_REQUEST\",\n          \"leaveId\": \"2\"\n        },\n        \"createdUtc\": \"2026-12-16T13:01:57Z\",\n        \"readUtc\": null\n      }\n    ],\n    \"page\": 1,\n    \"pageSize\": 5,\n    \"total\": 7,\n    \"unread\": 7\n  }\n}"
             }
           ]
         },
@@ -1464,10 +1464,10 @@
                 }
               ]
             },
-            "description": "**Clock in from inside the office geofence (EMPLOYEE)**\n\n`POST /api/v1/attendance/clock-in` · **Who can call:** EMPLOYEE\n\nValidated server-side in this order: `MOCK_LOCATION` (isMocked=true), `LOW_ACCURACY`\n(accuracy worse than the office's maxAccuracyMeters, 50 m by default), `OUTSIDE_GEOFENCE` (outside the geofence of every office the user may\nclock in at: the home office and linked offices; details name the nearest one). The shift is recorded at\nthe nearest office whose geofence contains the fix. Only one open shift and one shift per work date are allowed (`ALREADY_CLOCKED_IN`).\nLateness is computed on the server: late when clock-in is strictly after work date + shift start +\nthe office's `lateGraceMinutes` (Singapore time; set by the super admin).\n\n**Body (application/json)**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `latitude` | number | yes | min -90; max 90 |\n| `longitude` | number | yes | min -180; max 180 |\n| `accuracy` | number | yes | min 0; Horizontal accuracy in meters. |\n| `isMocked` | boolean | yes |  |\n\n**Responses**\n\n- `201` Clocked in\n- `400` `VALIDATION_ERROR`: body, query or params failed validation (`details.fields` lists them)\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n- `409` `ALREADY_CLOCKED_IN`: an open shift exists, or today's shift is already complete\n- `422` `MOCK_LOCATION`, `LOW_ACCURACY` or `OUTSIDE_GEOFENCE`\n\nSee the saved examples for real request and response bodies.",
+            "description": "**Clock in from inside the office geofence (EMPLOYEE)**\n\n`POST /api/v1/attendance/clock-in` · **Who can call:** EMPLOYEE\n\nValidated server-side in this order: `MOCK_LOCATION` (isMocked=true), `LOW_ACCURACY`\n(accuracy worse than the office's maxAccuracyMeters, 50 m by default), `OUTSIDE_GEOFENCE` (outside the geofence of every office the user may\nclock in at: the home office and linked offices; details name the nearest one). The shift is recorded at\nthe nearest office whose geofence contains the fix. Only one open shift and one shift per work date are allowed (`ALREADY_CLOCKED_IN`).\nLateness is computed on the server: late when clock-in is strictly after work date + shift start +\nthe office's `lateGraceMinutes` (Singapore time; set by the super admin).\n\nSend `device` with every clock-in. The phone is never a reason to refuse: the first phone an employee\nclocks in from becomes their registered phone, and a clock-in on another phone, on a phone registered to\nsomeone else, on a phone someone else used that day, or without `device` is flagged for admins in\n`/admin/reports/suspicious-clock-ins`. A phone that belongs to, or was used today by, someone else also\nnotifies the person's admins at once (`SUSPICIOUS_CLOCK_IN`).\n\n**Body (application/json)**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `latitude` | number | yes | min -90; max 90 |\n| `longitude` | number | yes | min -180; max 180 |\n| `accuracy` | number | yes | min 0; Horizontal accuracy in meters. |\n| `isMocked` | boolean | yes |  |\n| `device` | object | no | The phone the request is made from. `id` is the app's stable device id: the Android ID on Android, an id kept in the Keychain on iOS (both survive reinstalling the app). Only a SHA-256 hash of it is stored. Optional for older app versions, whose clock-ins are flagged `NO_DEVICE_INFO`. |\n\n**Responses**\n\n- `201` Clocked in\n- `400` `VALIDATION_ERROR`: body, query or params failed validation (`details.fields` lists them)\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n- `409` `ALREADY_CLOCKED_IN`: an open shift exists, or today's shift is already complete\n- `422` `MOCK_LOCATION`, `LOW_ACCURACY` or `OUTSIDE_GEOFENCE`\n\nSee the saved examples for real request and response bodies.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false\n}",
+              "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"device\": {\n    \"id\": \"a1b2c3d4e5f60718\",\n    \"name\": \"Samsung SM-A515F\",\n    \"platform\": \"android\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1503,7 +1503,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false\n}",
+                  "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"device\": {\n    \"id\": \"a1b2c3d4e5f60718\",\n    \"name\": \"Samsung SM-A515F\",\n    \"platform\": \"android\"\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1521,7 +1521,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"workDate\": \"2026-12-16\",\n    \"clockInUtc\": \"2026-12-16T10:02:53Z\",\n    \"clockOutUtc\": null,\n    \"durationMinutes\": null,\n    \"method\": \"GEOFENCE\",\n    \"isLate\": true,\n    \"clockInDistanceMeters\": 0,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": null,\n    \"correction\": null,\n    \"timezone\": \"Asia/Singapore\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"workDate\": \"2026-12-16\",\n    \"clockInUtc\": \"2026-12-16T13:01:55Z\",\n    \"clockOutUtc\": null,\n    \"durationMinutes\": null,\n    \"method\": \"GEOFENCE\",\n    \"isLate\": true,\n    \"clockInDistanceMeters\": 0,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": null,\n    \"correction\": null,\n    \"timezone\": \"Asia/Singapore\"\n  }\n}"
             },
             {
               "name": "422 Outside the geofence",
@@ -1673,7 +1673,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"attendance\": {\n      \"id\": 2,\n      \"workDate\": \"2026-12-16\",\n      \"clockInUtc\": \"2026-12-16T10:02:53Z\",\n      \"clockOutUtc\": null,\n      \"durationMinutes\": null,\n      \"method\": \"GEOFENCE\",\n      \"isLate\": true,\n      \"clockInDistanceMeters\": 0,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"manualReason\": null,\n      \"correction\": null,\n      \"timezone\": \"Asia/Singapore\"\n    },\n    \"elapsedMinutes\": 0,\n    \"tasks\": [\n      {\n        \"id\": 2,\n        \"title\": \"Eddy current check, landing gear NTM-212\",\n        \"priority\": \"MEDIUM\",\n        \"status\": \"TODO\",\n        \"dueUtc\": \"2026-12-16T08:00:00Z\",\n        \"attachmentCount\": 0\n      },\n      {\n        \"id\": 1,\n        \"title\": \"Ultrasonic inspection, wing spar WO-24117\",\n        \"priority\": \"HIGH\",\n        \"status\": \"TODO\",\n        \"dueUtc\": \"2026-12-16T09:00:00Z\",\n        \"attachmentCount\": 0\n      }\n    ]\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"attendance\": {\n      \"id\": 2,\n      \"workDate\": \"2026-12-16\",\n      \"clockInUtc\": \"2026-12-16T13:01:55Z\",\n      \"clockOutUtc\": null,\n      \"durationMinutes\": null,\n      \"method\": \"GEOFENCE\",\n      \"isLate\": true,\n      \"clockInDistanceMeters\": 0,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"manualReason\": null,\n      \"correction\": null,\n      \"timezone\": \"Asia/Singapore\"\n    },\n    \"elapsedMinutes\": 0,\n    \"tasks\": [\n      {\n        \"id\": 2,\n        \"title\": \"Eddy current check, landing gear NTM-212\",\n        \"priority\": \"MEDIUM\",\n        \"status\": \"TODO\",\n        \"dueUtc\": \"2026-12-16T08:00:00Z\",\n        \"attachmentCount\": 0\n      },\n      {\n        \"id\": 1,\n        \"title\": \"Ultrasonic inspection, wing spar WO-24117\",\n        \"priority\": \"HIGH\",\n        \"status\": \"TODO\",\n        \"dueUtc\": \"2026-12-16T09:00:00Z\",\n        \"attachmentCount\": 0\n      }\n    ]\n  }\n}"
             }
           ]
         },
@@ -1702,10 +1702,10 @@
                 }
               ]
             },
-            "description": "**Submit the daily report and clock out (EMPLOYEE)**\n\n`POST /api/v1/attendance/clock-out` · **Who can call:** EMPLOYEE\n\nAtomic: the report insert, task carry-over and shift close commit together or not at all.\nThe location is always recorded; `MOCK_LOCATION` and `LOW_ACCURACY` are always enforced, the geofence\nonly when `CLOCK_OUT_REQUIRES_GEOFENCE=true`. Each task in `carryOverTaskIds` must belong to the caller\n(`403 FORBIDDEN`) and not be COMPLETED (`400 VALIDATION_ERROR`); it becomes `CARRIED_OVER` and its due\ntime moves to the same local time on the next work day (Mon–Fri).\n\n**Body (application/json)**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `latitude` | number | yes | min -90; max 90 |\n| `longitude` | number | yes | min -180; max 180 |\n| `accuracy` | number | yes | min 0; Horizontal accuracy in meters. |\n| `isMocked` | boolean | yes |  |\n| `summary` | string | yes | min length 1; max length 2000 |\n| `blockers` | string \\| null | no | max length 2000 |\n| `notes` | string \\| null | no | max length 2000 |\n| `carryOverTaskIds` | integer[] | no | default  |\n\n**Responses**\n\n- `200` Clocked out\n- `400` `VALIDATION_ERROR`: body, query or params failed validation (`details.fields` lists them)\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n- `404` `NO_OPEN_SHIFT`: not clocked in\n- `422` `MOCK_LOCATION`, `LOW_ACCURACY` or `OUTSIDE_GEOFENCE`\n\nSee the saved examples for real request and response bodies.",
+            "description": "**Submit the daily report and clock out (EMPLOYEE)**\n\n`POST /api/v1/attendance/clock-out` · **Who can call:** EMPLOYEE\n\nAtomic: the report insert, task carry-over and shift close commit together or not at all.\nThe location is always recorded; `MOCK_LOCATION` and `LOW_ACCURACY` are always enforced, the geofence\nonly when `CLOCK_OUT_REQUIRES_GEOFENCE=true`. Each task in `carryOverTaskIds` must belong to the caller\n(`403 FORBIDDEN`) and not be COMPLETED (`400 VALIDATION_ERROR`); it becomes `CARRIED_OVER` and its due\ntime moves to the same local time on the next work day (Mon–Fri).\nSend `device` as at clock-in: a clock-out on another phone than the clock-in is flagged, and one on a\nphone someone else used that day also notifies the person's admins.\n\n**Body (application/json)**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `latitude` | number | yes | min -90; max 90 |\n| `longitude` | number | yes | min -180; max 180 |\n| `accuracy` | number | yes | min 0; Horizontal accuracy in meters. |\n| `isMocked` | boolean | yes |  |\n| `summary` | string | yes | min length 1; max length 2000 |\n| `blockers` | string \\| null | no | max length 2000 |\n| `notes` | string \\| null | no | max length 2000 |\n| `carryOverTaskIds` | integer[] | no | default  |\n| `device` | object | no | The phone the request is made from. `id` is the app's stable device id: the Android ID on Android, an id kept in the Keychain on iOS (both survive reinstalling the app). Only a SHA-256 hash of it is stored. Optional for older app versions, whose clock-ins are flagged `NO_DEVICE_INFO`. |\n\n**Responses**\n\n- `200` Clocked out\n- `400` `VALIDATION_ERROR`: body, query or params failed validation (`details.fields` lists them)\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n- `404` `NO_OPEN_SHIFT`: not clocked in\n- `422` `MOCK_LOCATION`, `LOW_ACCURACY` or `OUTSIDE_GEOFENCE`\n\nSee the saved examples for real request and response bodies.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n  \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n  \"notes\": null,\n  \"carryOverTaskIds\": [\n    2\n  ]\n}",
+              "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n  \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n  \"notes\": null,\n  \"carryOverTaskIds\": [\n    2\n  ],\n  \"device\": {\n    \"id\": \"a1b2c3d4e5f60718\",\n    \"name\": \"Samsung SM-A515F\",\n    \"platform\": \"android\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1741,7 +1741,7 @@
                 },
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n  \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n  \"notes\": null,\n  \"carryOverTaskIds\": [\n    2\n  ]\n}",
+                  "raw": "{\n  \"latitude\": 1.417,\n  \"longitude\": 103.868,\n  \"accuracy\": 8,\n  \"isMocked\": false,\n  \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n  \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n  \"notes\": null,\n  \"carryOverTaskIds\": [\n    2\n  ],\n  \"device\": {\n    \"id\": \"a1b2c3d4e5f60718\",\n    \"name\": \"Samsung SM-A515F\",\n    \"platform\": \"android\"\n  }\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1759,7 +1759,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"attendance\": {\n      \"id\": 2,\n      \"workDate\": \"2026-12-16\",\n      \"clockInUtc\": \"2026-12-16T10:02:53Z\",\n      \"clockOutUtc\": \"2026-12-16T10:02:53Z\",\n      \"durationMinutes\": 0,\n      \"method\": \"GEOFENCE\",\n      \"isLate\": true,\n      \"clockInDistanceMeters\": 0,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"manualReason\": null,\n      \"correction\": null,\n      \"timezone\": \"Asia/Singapore\"\n    },\n    \"reportId\": 1\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"attendance\": {\n      \"id\": 2,\n      \"workDate\": \"2026-12-16\",\n      \"clockInUtc\": \"2026-12-16T13:01:55Z\",\n      \"clockOutUtc\": \"2026-12-16T13:01:55Z\",\n      \"durationMinutes\": 0,\n      \"method\": \"GEOFENCE\",\n      \"isLate\": true,\n      \"clockInDistanceMeters\": 0,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"manualReason\": null,\n      \"correction\": null,\n      \"timezone\": \"Asia/Singapore\"\n    },\n    \"reportId\": 1\n  }\n}"
             },
             {
               "name": "404 Not clocked in",
@@ -1876,7 +1876,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"month\": \"2026-12\",\n    \"stats\": {\n      \"avgMinutes\": 0,\n      \"taskCompletionRate\": 0\n    },\n    \"days\": [\n      {\n        \"id\": 2,\n        \"workDate\": \"2026-12-16\",\n        \"clockInUtc\": \"2026-12-16T10:02:53Z\",\n        \"clockOutUtc\": \"2026-12-16T10:02:53Z\",\n        \"durationMinutes\": 0,\n        \"method\": \"GEOFENCE\",\n        \"isLate\": true,\n        \"office\": {\n          \"id\": 1,\n          \"name\": \"LEADS Office Geofence\"\n        },\n        \"tasksCompleted\": 0,\n        \"tasksTotal\": 1,\n        \"manualReason\": null,\n        \"correction\": null,\n        \"timezone\": \"Asia/Singapore\"\n      }\n    ],\n    \"leaves\": [],\n    \"holidays\": [],\n    \"workingWeekends\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"month\": \"2026-12\",\n    \"stats\": {\n      \"avgMinutes\": 0,\n      \"taskCompletionRate\": 0\n    },\n    \"days\": [\n      {\n        \"id\": 2,\n        \"workDate\": \"2026-12-16\",\n        \"clockInUtc\": \"2026-12-16T13:01:55Z\",\n        \"clockOutUtc\": \"2026-12-16T13:01:55Z\",\n        \"durationMinutes\": 0,\n        \"method\": \"GEOFENCE\",\n        \"isLate\": true,\n        \"office\": {\n          \"id\": 1,\n          \"name\": \"LEADS Office Geofence\"\n        },\n        \"tasksCompleted\": 0,\n        \"tasksTotal\": 1,\n        \"manualReason\": null,\n        \"correction\": null,\n        \"timezone\": \"Asia/Singapore\"\n      }\n    ],\n    \"leaves\": [],\n    \"holidays\": [],\n    \"workingWeekends\": []\n  }\n}"
             }
           ]
         }
@@ -2200,7 +2200,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -2286,7 +2286,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-13\",\n    \"toDate\": \"2027-01-13\",\n    \"days\": 1,\n    \"leaveDays\": 0.5,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": \"AM\",\n    \"reason\": \"Doctor\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-13\",\n    \"toDate\": \"2027-01-13\",\n    \"days\": 1,\n    \"leaveDays\": 0.5,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": \"AM\",\n    \"reason\": \"Doctor\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -2372,7 +2372,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 4,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-15\",\n    \"toDate\": \"2027-01-15\",\n    \"days\": 1,\n    \"leaveDays\": 1,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Errands\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 4,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-15\",\n    \"toDate\": \"2027-01-15\",\n    \"days\": 1,\n    \"leaveDays\": 1,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Errands\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -2470,7 +2470,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"PENDING\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": null,\n    \"reviewedUtc\": null,\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -2528,7 +2528,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 4,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-15\",\n      \"toDate\": \"2027-01-15\",\n      \"days\": 1,\n      \"leaveDays\": 1,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Errands\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 3,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-13\",\n      \"toDate\": \"2027-01-13\",\n      \"days\": 1,\n      \"leaveDays\": 0.5,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": \"AM\",\n      \"reason\": \"Doctor\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 2,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-06\",\n      \"toDate\": \"2027-01-07\",\n      \"days\": 2,\n      \"leaveDays\": 2,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Family function (sister’s wedding)\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 4,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-15\",\n      \"toDate\": \"2027-01-15\",\n      \"days\": 1,\n      \"leaveDays\": 1,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Errands\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T13:01:57Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 3,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-13\",\n      \"toDate\": \"2027-01-13\",\n      \"days\": 1,\n      \"leaveDays\": 0.5,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": \"AM\",\n      \"reason\": \"Doctor\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T13:01:57Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 2,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-06\",\n      \"toDate\": \"2027-01-07\",\n      \"days\": 2,\n      \"leaveDays\": 2,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Family function (sister’s wedding)\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T13:01:57Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -2598,7 +2598,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 4,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-15\",\n    \"toDate\": \"2027-01-15\",\n    \"days\": 1,\n    \"leaveDays\": 1,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Errands\",\n    \"status\": \"CANCELLED\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:54Z\",\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 4,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-15\",\n    \"toDate\": \"2027-01-15\",\n    \"days\": 1,\n    \"leaveDays\": 1,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Errands\",\n    \"status\": \"CANCELLED\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:57Z\",\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         }
@@ -2985,7 +2985,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"fileName\": \"sample-report.pdf\",\n    \"url\": \"http://localhost:4000/api/v1/files/1\",\n    \"mimeType\": \"application/pdf\",\n    \"sizeBytes\": 193,\n    \"uploadedUtc\": \"2026-12-16T10:02:53Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"fileName\": \"sample-report.pdf\",\n    \"url\": \"http://localhost:4000/api/v1/files/1\",\n    \"mimeType\": \"application/pdf\",\n    \"sizeBytes\": 193,\n    \"uploadedUtc\": \"2026-12-16T13:01:55Z\"\n  }\n}"
             }
           ]
         },
@@ -3139,7 +3139,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"pinned\": [\n      {\n        \"id\": 1,\n        \"title\": \"Hangar 2 closed on Friday\",\n        \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n        \"category\": \"SAFETY\",\n        \"isPinned\": true,\n        \"audience\": \"ALL\",\n        \"createdUtc\": \"2026-12-16T10:02:53Z\",\n        \"author\": {\n          \"id\": 2,\n          \"name\": \"Grace Ong\"\n        }\n      }\n    ],\n    \"items\": [],\n    \"page\": 1,\n    \"pageSize\": 20,\n    \"total\": 0\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"pinned\": [\n      {\n        \"id\": 1,\n        \"title\": \"Hangar 2 closed on Friday\",\n        \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n        \"category\": \"SAFETY\",\n        \"isPinned\": true,\n        \"audience\": \"ALL\",\n        \"createdUtc\": \"2026-12-16T13:01:56Z\",\n        \"author\": {\n          \"id\": 2,\n          \"name\": \"Grace Ong\"\n        }\n      }\n    ],\n    \"items\": [],\n    \"page\": 1,\n    \"pageSize\": 20,\n    \"total\": 0\n  }\n}"
             }
           ]
         },
@@ -3209,7 +3209,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": true,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T10:02:53Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": true,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T13:01:56Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
             }
           ]
         }
@@ -3364,7 +3364,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"user\": {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      \"status\": \"ABSENT\",\n      \"clockInUtc\": null,\n      \"clockOutUtc\": null,\n      \"isLate\": false,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": null,\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    },\n    {\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"status\": \"CLOCKED_OUT\",\n      \"clockInUtc\": \"2026-12-16T10:02:53Z\",\n      \"clockOutUtc\": \"2026-12-16T10:02:53Z\",\n      \"isLate\": true,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    },\n    {\n      \"user\": {\n        \"id\": 5,\n        \"name\": \"Sarah Lee\",\n        \"initials\": \"SL\"\n      },\n      \"status\": \"LATE\",\n      \"clockInUtc\": \"2026-12-16T08:02:52Z\",\n      \"clockOutUtc\": null,\n      \"isLate\": true,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"user\": {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      \"status\": \"ABSENT\",\n      \"clockInUtc\": null,\n      \"clockOutUtc\": null,\n      \"isLate\": false,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": null,\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    },\n    {\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"status\": \"CLOCKED_OUT\",\n      \"clockInUtc\": \"2026-12-16T13:01:55Z\",\n      \"clockOutUtc\": \"2026-12-16T13:01:55Z\",\n      \"isLate\": true,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    },\n    {\n      \"user\": {\n        \"id\": 5,\n        \"name\": \"Sarah Lee\",\n        \"initials\": \"SL\"\n      },\n      \"status\": \"LATE\",\n      \"clockInUtc\": \"2026-12-16T11:01:54Z\",\n      \"clockOutUtc\": null,\n      \"isLate\": true,\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"shiftOffice\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"leaveHalfDay\": null,\n      \"holiday\": null\n    }\n  ]\n}"
             }
           ]
         }
@@ -3907,7 +3907,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": true,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T10:02:53Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": true,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T13:01:56Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
             }
           ]
         },
@@ -4005,7 +4005,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": false,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T10:02:53Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"title\": \"Hangar 2 closed on Friday\",\n    \"body\": \"Hangar 2 is closed on Friday for floor resurfacing. Use Hangar 1 for all inspections.\",\n    \"category\": \"SAFETY\",\n    \"isPinned\": false,\n    \"audience\": \"ALL\",\n    \"createdUtc\": \"2026-12-16T13:01:56Z\",\n    \"author\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    }\n  }\n}"
             }
           ]
         },
@@ -4237,7 +4237,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"reportId\": 1,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n      \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n      \"notes\": null,\n      \"submittedUtc\": \"2026-12-16T10:02:53Z\",\n      \"durationMinutes\": 0\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"reportId\": 1,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"summary\": \"Completed ultrasonic inspection of the wing spar. Report uploaded.\",\n      \"blockers\": \"Waiting for the eddy current probe to be recalibrated.\",\n      \"notes\": null,\n      \"submittedUtc\": \"2026-12-16T13:01:55Z\",\n      \"durationMinutes\": 0\n    }\n  ]\n}"
             }
           ]
         },
@@ -4307,7 +4307,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"workDate\": \"2026-12-15\",\n    \"clockInUtc\": \"2026-12-15T01:04:00Z\",\n    \"clockOutUtc\": \"2026-12-15T10:02:00Z\",\n    \"durationMinutes\": 538,\n    \"method\": \"MANUAL\",\n    \"isLate\": false,\n    \"clockInDistanceMeters\": null,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": \"Phone battery died before clock-in\",\n    \"correction\": null,\n    \"timezone\": \"Asia/Singapore\",\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    }\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"workDate\": \"2026-12-15\",\n    \"clockInUtc\": \"2026-12-15T01:04:00Z\",\n    \"clockOutUtc\": \"2026-12-15T10:02:00Z\",\n    \"durationMinutes\": 538,\n    \"method\": \"MANUAL\",\n    \"isLate\": false,\n    \"clockInDistanceMeters\": null,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": \"Phone battery died before clock-in\",\n    \"correction\": null,\n    \"timezone\": \"Asia/Singapore\",\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"devices\": {\n      \"clockIn\": null,\n      \"clockOut\": null\n    }\n  }\n}"
             }
           ]
         },
@@ -4405,7 +4405,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"workDate\": \"2026-12-15\",\n    \"clockInUtc\": \"2026-12-15T00:58:00Z\",\n    \"clockOutUtc\": \"2026-12-15T10:10:00Z\",\n    \"durationMinutes\": 552,\n    \"method\": \"MANUAL\",\n    \"isLate\": false,\n    \"clockInDistanceMeters\": null,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": \"Phone battery died before clock-in\",\n    \"correction\": {\n      \"by\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"utc\": \"2026-12-16T10:02:53Z\",\n      \"reason\": \"Times confirmed from the gate log\"\n    },\n    \"timezone\": \"Asia/Singapore\",\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    }\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"workDate\": \"2026-12-15\",\n    \"clockInUtc\": \"2026-12-15T00:58:00Z\",\n    \"clockOutUtc\": \"2026-12-15T10:10:00Z\",\n    \"durationMinutes\": 552,\n    \"method\": \"MANUAL\",\n    \"isLate\": false,\n    \"clockInDistanceMeters\": null,\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"manualReason\": \"Phone battery died before clock-in\",\n    \"correction\": {\n      \"by\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"utc\": \"2026-12-16T13:01:56Z\",\n      \"reason\": \"Times confirmed from the gate log\"\n    },\n    \"timezone\": \"Asia/Singapore\",\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"devices\": {\n      \"clockIn\": null,\n      \"clockOut\": null\n    }\n  }\n}"
             },
             {
               "name": "400 Clock-in on another day",
@@ -4697,6 +4697,84 @@
           ]
         },
         {
+          "name": "Suspicious clock-ins",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/reports/suspicious-clock-ins?from=2026-12-01&to=2026-12-16",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "reports", "suspicious-clock-ins"],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-12-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-16"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "**Clock-ins that may have been made for someone else**\n\n`GET /api/v1/admin/reports/suspicious-clock-ins` · **Who can call:** ADMIN or SUPER_ADMIN\n\nEmployees' attendance (offices you manage, by home office) flagged by the phone used, one item per record,\nnewest day first and the worst first on a day. Reasons and severities:\n`SHARED_DEVICE` (HIGH: someone else clocked in or out on the same phone that day),\n`OTHER_USERS_DEVICE` (HIGH: clocked in on a phone registered to someone else),\n`NEW_DEVICE` (MEDIUM: a different phone from the person's registered one),\n`CLOCK_OUT_OTHER_DEVICE` (MEDIUM: clocked out on another phone than the clock-in),\n`NO_DEVICE_INFO` (LOW: the app sent no phone details, e.g. an older app version).\nRecords from before device binding and records entered by hand are never flagged.\nOnly the summary view exists; `format=csv` downloads it.\n\n**Query parameters**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `from` | string (date) | no | First day (company time). Defaults to the first of the month of `to`, or of this month. |\n| `to` | string (date) | no | Last day. Defaults to today. At most 366 days after `from`. |\n| `officeId` | integer | no | Narrow to one office you manage (403 for any other). |\n| `format` | json \\| csv | no | default json |\n\n**Responses**\n\n- `200` The report, or a CSV file with `format=csv`.\n- `400` `VALIDATION_ERROR`: body, query or params failed validation (`details.fields` lists them)\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n\nSee the saved examples for real request and response bodies."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/reports/suspicious-clock-ins?from=2026-12-01&to=2026-12-16",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "reports", "suspicious-clock-ins"],
+                  "query": [
+                    {
+                      "key": "from",
+                      "value": "2026-12-01"
+                    },
+                    {
+                      "key": "to",
+                      "value": "2026-12-16"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"from\": \"2026-12-01\",\n    \"to\": \"2026-12-16\",\n    \"items\": [],\n    \"totals\": {\n      \"records\": 0,\n      \"people\": 0,\n      \"high\": 0,\n      \"medium\": 0,\n      \"low\": 0\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
           "name": "Delete an attendance record",
           "request": {
             "method": "DELETE",
@@ -4876,7 +4954,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"userId\": 4,\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"fromDate\": \"2026-12-30\",\n    \"toDate\": \"2027-01-02\",\n    \"days\": 4,\n    \"leaveDays\": 3,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Annual leave\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T10:02:53Z\",\n    \"createdBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:53Z\",\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"userId\": 4,\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"fromDate\": \"2026-12-30\",\n    \"toDate\": \"2027-01-02\",\n    \"days\": 4,\n    \"leaveDays\": 3,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Annual leave\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T13:01:56Z\",\n    \"createdBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:56Z\",\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -4946,7 +5024,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"userId\": 4,\n      \"user\": {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      \"fromDate\": \"2026-12-30\",\n      \"toDate\": \"2027-01-02\",\n      \"days\": 4,\n      \"leaveDays\": 3,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Annual leave\",\n      \"status\": \"APPROVED\",\n      \"createdUtc\": \"2026-12-16T10:02:53Z\",\n      \"createdBy\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"reviewedBy\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"reviewedUtc\": \"2026-12-16T10:02:53Z\",\n      \"reviewNote\": null\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"userId\": 4,\n      \"user\": {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      \"fromDate\": \"2026-12-30\",\n      \"toDate\": \"2027-01-02\",\n      \"days\": 4,\n      \"leaveDays\": 3,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Annual leave\",\n      \"status\": \"APPROVED\",\n      \"createdUtc\": \"2026-12-16T13:01:56Z\",\n      \"createdBy\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"reviewedBy\": {\n        \"id\": 2,\n        \"name\": \"Grace Ong\"\n      },\n      \"reviewedUtc\": \"2026-12-16T13:01:56Z\",\n      \"reviewNote\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -5044,7 +5122,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"userId\": 4,\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"fromDate\": \"2026-12-30\",\n    \"toDate\": \"2027-01-03\",\n    \"days\": 5,\n    \"leaveDays\": 3,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Annual leave (extended)\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T10:02:53Z\",\n    \"createdBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:53Z\",\n    \"reviewNote\": null\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"userId\": 4,\n    \"user\": {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"initials\": \"JL\"\n    },\n    \"fromDate\": \"2026-12-30\",\n    \"toDate\": \"2027-01-03\",\n    \"days\": 5,\n    \"leaveDays\": 3,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Annual leave (extended)\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T13:01:56Z\",\n    \"createdBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:56Z\",\n    \"reviewNote\": null\n  }\n}"
             }
           ]
         },
@@ -5114,7 +5192,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 2,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-06\",\n      \"toDate\": \"2027-01-07\",\n      \"days\": 2,\n      \"leaveDays\": 2,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Family function (sister’s wedding)\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 3,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-13\",\n      \"toDate\": \"2027-01-13\",\n      \"days\": 1,\n      \"leaveDays\": 0.5,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": \"AM\",\n      \"reason\": \"Doctor\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 2,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-06\",\n      \"toDate\": \"2027-01-07\",\n      \"days\": 2,\n      \"leaveDays\": 2,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": null,\n      \"reason\": \"Family function (sister’s wedding)\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T13:01:57Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    },\n    {\n      \"id\": 3,\n      \"userId\": 3,\n      \"user\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      \"fromDate\": \"2027-01-13\",\n      \"toDate\": \"2027-01-13\",\n      \"days\": 1,\n      \"leaveDays\": 0.5,\n      \"leaveType\": {\n        \"id\": 1,\n        \"name\": \"Casual Leave\",\n        \"code\": \"CL\",\n        \"isPaid\": true\n      },\n      \"halfDay\": \"AM\",\n      \"reason\": \"Doctor\",\n      \"status\": \"PENDING\",\n      \"createdUtc\": \"2026-12-16T13:01:57Z\",\n      \"createdBy\": {\n        \"id\": 3,\n        \"name\": \"Mark Tan\"\n      },\n      \"reviewedBy\": null,\n      \"reviewedUtc\": null,\n      \"reviewNote\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -5212,7 +5290,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:54Z\",\n    \"reviewNote\": \"Approved\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"APPROVED\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:57Z\",\n    \"reviewNote\": \"Approved\"\n  }\n}"
             }
           ]
         },
@@ -5310,7 +5388,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-13\",\n    \"toDate\": \"2027-01-13\",\n    \"days\": 1,\n    \"leaveDays\": 0.5,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": \"AM\",\n    \"reason\": \"Doctor\",\n    \"status\": \"REJECTED\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:54Z\",\n    \"reviewNote\": \"Audit that week\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 3,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-13\",\n    \"toDate\": \"2027-01-13\",\n    \"days\": 1,\n    \"leaveDays\": 0.5,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": \"AM\",\n    \"reason\": \"Doctor\",\n    \"status\": \"REJECTED\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:57Z\",\n    \"reviewNote\": \"Audit that week\"\n  }\n}"
             }
           ]
         },
@@ -5408,7 +5486,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"CANCELLED\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T10:02:54Z\",\n    \"reviewNote\": \"Plans changed\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"userId\": 3,\n    \"user\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"initials\": \"MT\"\n    },\n    \"fromDate\": \"2027-01-06\",\n    \"toDate\": \"2027-01-07\",\n    \"days\": 2,\n    \"leaveDays\": 2,\n    \"leaveType\": {\n      \"id\": 1,\n      \"name\": \"Casual Leave\",\n      \"code\": \"CL\",\n      \"isPaid\": true\n    },\n    \"halfDay\": null,\n    \"reason\": \"Family function (sister’s wedding)\",\n    \"status\": \"CANCELLED\",\n    \"createdUtc\": \"2026-12-16T13:01:57Z\",\n    \"createdBy\": {\n      \"id\": 3,\n      \"name\": \"Mark Tan\"\n    },\n    \"reviewedBy\": {\n      \"id\": 2,\n      \"name\": \"Grace Ong\"\n    },\n    \"reviewedUtc\": \"2026-12-16T13:01:57Z\",\n    \"reviewNote\": \"Plans changed\"\n  }\n}"
             }
           ]
         }
@@ -6282,7 +6360,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 6,\n      \"name\": \"Jane Lim\",\n      \"email\": \"jane.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"PENDING\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:52Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 6,\n      \"name\": \"Jane Lim\",\n      \"email\": \"jane.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"PENDING\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -6380,7 +6458,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 6,\n    \"name\": \"Jane Lim\",\n    \"email\": \"jane.lim@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"JL\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T10:02:52Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 6,\n    \"name\": \"Jane Lim\",\n    \"email\": \"jane.lim@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"JL\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             }
           ]
         },
@@ -6536,7 +6614,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"DN\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"DN\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:58Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             },
             {
               "name": "403 Admin tries to create an admin",
@@ -6669,7 +6747,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 10,\n    \"name\": \"Kevin Chua\",\n    \"email\": \"kevin.chua@leads-ndt.com\",\n    \"role\": \"ADMIN\",\n    \"initials\": \"KC\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"08:30\",\n    \"shiftEnd\": \"17:30\",\n    \"createdUtc\": \"2026-12-16T10:02:55Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 10,\n    \"name\": \"Kevin Chua\",\n    \"email\": \"kevin.chua@leads-ndt.com\",\n    \"role\": \"ADMIN\",\n    \"initials\": \"KC\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"08:30\",\n    \"shiftEnd\": \"17:30\",\n    \"createdUtc\": \"2026-12-16T13:01:58Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             }
           ]
         },
@@ -6767,7 +6845,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng Wei\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"DW\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng Wei\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"DW\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:58Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             },
             {
               "name": "403 Admin tries to set a shift time",
@@ -6918,7 +6996,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng Wei\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"ADMIN\",\n    \"initials\": \"DW\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"10:00\",\n    \"shiftEnd\": \"19:00\",\n    \"createdUtc\": \"2026-12-16T10:02:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 9,\n    \"name\": \"David Ng Wei\",\n    \"email\": \"david.ng@leads-ndt.com\",\n    \"role\": \"ADMIN\",\n    \"initials\": \"DW\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"10:00\",\n    \"shiftEnd\": \"19:00\",\n    \"createdUtc\": \"2026-12-16T13:01:58Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             }
           ]
         },
@@ -6988,7 +7066,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 5,\n    \"name\": \"Sarah Lee\",\n    \"email\": \"sarah.lee@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"SL\",\n    \"status\": \"INACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T10:02:51Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 5,\n    \"name\": \"Sarah Lee\",\n    \"email\": \"sarah.lee@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"SL\",\n    \"status\": \"INACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             },
             {
               "name": "403 Admin tries to remove the super admin",
@@ -7085,7 +7163,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 9,\n      \"name\": \"David Ng Wei\",\n      \"email\": \"david.ng@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"DW\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"10:00\",\n      \"shiftEnd\": \"19:00\",\n      \"createdUtc\": \"2026-12-16T10:02:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Grace Ong\",\n      \"email\": \"grace.ong@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"GO\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:51Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 6,\n      \"name\": \"Jane Lim\",\n      \"email\": \"jane.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:52Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"email\": \"john.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:51Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 10,\n      \"name\": \"Kevin Chua\",\n      \"email\": \"kevin.chua@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"KC\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"08:30\",\n      \"shiftEnd\": \"17:30\",\n      \"createdUtc\": \"2026-12-16T10:02:55Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"email\": \"mark.tan@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"MT\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:51Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    },\n    {\n      \"id\": 1,\n      \"name\": \"Super Admin\",\n      \"email\": \"superadmin@leads-ndt.com\",\n      \"role\": \"SUPER_ADMIN\",\n      \"initials\": \"SA\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:51Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 9,\n      \"name\": \"David Ng Wei\",\n      \"email\": \"david.ng@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"DW\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"10:00\",\n      \"shiftEnd\": \"19:00\",\n      \"createdUtc\": \"2026-12-16T13:01:58Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    },\n    {\n      \"id\": 2,\n      \"name\": \"Grace Ong\",\n      \"email\": \"grace.ong@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"GO\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    },\n    {\n      \"id\": 6,\n      \"name\": \"Jane Lim\",\n      \"email\": \"jane.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    },\n    {\n      \"id\": 4,\n      \"name\": \"John Lim\",\n      \"email\": \"john.lim@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"JL\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    },\n    {\n      \"id\": 10,\n      \"name\": \"Kevin Chua\",\n      \"email\": \"kevin.chua@leads-ndt.com\",\n      \"role\": \"ADMIN\",\n      \"initials\": \"KC\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"08:30\",\n      \"shiftEnd\": \"17:30\",\n      \"createdUtc\": \"2026-12-16T13:01:58Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    },\n    {\n      \"id\": 3,\n      \"name\": \"Mark Tan\",\n      \"email\": \"mark.tan@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"MT\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": {\n        \"name\": \"Samsung SM-A515F\",\n        \"platform\": \"android\",\n        \"registeredUtc\": \"2026-12-16T13:01:55Z\"\n      }\n    },\n    {\n      \"id\": 1,\n      \"name\": \"Super Admin\",\n      \"email\": \"superadmin@leads-ndt.com\",\n      \"role\": \"SUPER_ADMIN\",\n      \"initials\": \"SA\",\n      \"status\": \"ACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -7155,7 +7233,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 5,\n      \"name\": \"Sarah Lee\",\n      \"email\": \"sarah.lee@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"SL\",\n      \"status\": \"INACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T10:02:51Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": []\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 5,\n      \"name\": \"Sarah Lee\",\n      \"email\": \"sarah.lee@leads-ndt.com\",\n      \"role\": \"EMPLOYEE\",\n      \"initials\": \"SL\",\n      \"status\": \"INACTIVE\",\n      \"shiftStart\": \"09:00\",\n      \"shiftEnd\": \"18:00\",\n      \"createdUtc\": \"2026-12-16T13:01:54Z\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"linkedOffices\": [],\n      \"device\": null\n    }\n  ]\n}"
             }
           ]
         },
@@ -7225,7 +7303,77 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 5,\n    \"name\": \"Sarah Lee\",\n    \"email\": \"sarah.lee@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"SL\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T10:02:51Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 5,\n    \"name\": \"Sarah Lee\",\n    \"email\": \"sarah.lee@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"SL\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Reset registered phone",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/users/:id/device",
+              "host": ["{{baseUrl}}"],
+              "path": ["admin", "users", ":id", "device"],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "5"
+                }
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "description": "**Forget a person's registered phone**\n\n`DELETE /api/v1/admin/users/{id}/device` · **Who can call:** ADMIN or SUPER_ADMIN\n\nFor when someone changes phones: the next phone they clock in from becomes their registered phone.\nAdmins may reset employees of the offices they manage; only the super admin resets admins.\n\n**Path parameters**\n\n| Field | Type | Required | Notes |\n|---|---|---|---|\n| `id` | integer | yes | min 1 |\n\n\n**Responses**\n\n- `200` The user\n- `401` `UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)\n- `403` `FORBIDDEN`: wrong role (including an admin attempting a super-admin-only action), or not the owner of the resource\n- `404` `NOT_FOUND`\n\nSee the saved examples for real request and response bodies."
+          },
+          "response": [
+            {
+              "name": "200 OK",
+              "originalRequest": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/admin/users/:id/device",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["admin", "users", ":id", "device"],
+                  "variable": [
+                    {
+                      "key": "id",
+                      "value": "5"
+                    }
+                  ]
+                },
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{adminToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json; charset=utf-8"
+                }
+              ],
+              "cookie": [],
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 5,\n    \"name\": \"Sarah Lee\",\n    \"email\": \"sarah.lee@leads-ndt.com\",\n    \"role\": \"EMPLOYEE\",\n    \"initials\": \"SL\",\n    \"status\": \"ACTIVE\",\n    \"shiftStart\": \"09:00\",\n    \"shiftEnd\": \"18:00\",\n    \"createdUtc\": \"2026-12-16T13:01:54Z\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"linkedOffices\": [],\n    \"device\": null\n  }\n}"
             }
           ]
         },
@@ -7307,7 +7455,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"user\": {\n      \"id\": 5,\n      \"name\": \"Sarah Lee\",\n      \"initials\": \"SL\"\n    },\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"month\": \"2026-12\",\n    \"stats\": {\n      \"avgMinutes\": 0,\n      \"taskCompletionRate\": 0\n    },\n    \"days\": [\n      {\n        \"id\": 1,\n        \"workDate\": \"2026-12-16\",\n        \"clockInUtc\": \"2026-12-16T08:02:52Z\",\n        \"clockOutUtc\": null,\n        \"durationMinutes\": null,\n        \"method\": \"GEOFENCE\",\n        \"isLate\": true,\n        \"office\": {\n          \"id\": 1,\n          \"name\": \"LEADS Office Geofence\"\n        },\n        \"tasksCompleted\": 0,\n        \"tasksTotal\": 1,\n        \"manualReason\": null,\n        \"correction\": null,\n        \"timezone\": \"Asia/Singapore\"\n      }\n    ],\n    \"leaves\": [],\n    \"holidays\": [],\n    \"workingWeekends\": []\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"user\": {\n      \"id\": 5,\n      \"name\": \"Sarah Lee\",\n      \"initials\": \"SL\"\n    },\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"month\": \"2026-12\",\n    \"stats\": {\n      \"avgMinutes\": 0,\n      \"taskCompletionRate\": 0\n    },\n    \"days\": [\n      {\n        \"id\": 1,\n        \"workDate\": \"2026-12-16\",\n        \"clockInUtc\": \"2026-12-16T11:01:54Z\",\n        \"clockOutUtc\": null,\n        \"durationMinutes\": null,\n        \"method\": \"GEOFENCE\",\n        \"isLate\": true,\n        \"office\": {\n          \"id\": 1,\n          \"name\": \"LEADS Office Geofence\"\n        },\n        \"tasksCompleted\": 0,\n        \"tasksTotal\": 1,\n        \"manualReason\": null,\n        \"correction\": null,\n        \"timezone\": \"Asia/Singapore\"\n      }\n    ],\n    \"leaves\": [],\n    \"holidays\": [],\n    \"workingWeekends\": []\n  }\n}"
             }
           ]
         }
@@ -7443,7 +7591,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 200,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 200,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             },
             {
               "name": "403 Admin token (not allowed)",
@@ -7560,7 +7708,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\",\n      \"address\": \"123 Aerospace Tech Park, Singapore\",\n      \"latitude\": 1.417,\n      \"longitude\": 103.868,\n      \"radiusMeters\": 150,\n      \"maxAccuracyMeters\": 50,\n      \"defaultShiftStart\": \"09:00\",\n      \"defaultShiftEnd\": \"18:00\",\n      \"lateGraceMinutes\": 10,\n      \"isActive\": true,\n      \"timezone\": \"Asia/Singapore\",\n      \"updatedUtc\": \"2026-12-16T10:02:51Z\",\n      \"employeeCount\": 4\n    },\n    {\n      \"id\": 2,\n      \"name\": \"LEADS Seletar Hangar\",\n      \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n      \"latitude\": 1.4167,\n      \"longitude\": 103.8667,\n      \"radiusMeters\": 200,\n      \"maxAccuracyMeters\": 50,\n      \"defaultShiftStart\": \"08:00\",\n      \"defaultShiftEnd\": \"17:00\",\n      \"lateGraceMinutes\": 10,\n      \"isActive\": true,\n      \"timezone\": \"Asia/Singapore\",\n      \"updatedUtc\": \"2026-12-16T10:02:55Z\",\n      \"employeeCount\": 0\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\",\n      \"address\": \"123 Aerospace Tech Park, Singapore\",\n      \"latitude\": 1.417,\n      \"longitude\": 103.868,\n      \"radiusMeters\": 150,\n      \"maxAccuracyMeters\": 50,\n      \"defaultShiftStart\": \"09:00\",\n      \"defaultShiftEnd\": \"18:00\",\n      \"lateGraceMinutes\": 10,\n      \"isActive\": true,\n      \"timezone\": \"Asia/Singapore\",\n      \"updatedUtc\": \"2026-12-16T13:01:54Z\",\n      \"employeeCount\": 4\n    },\n    {\n      \"id\": 2,\n      \"name\": \"LEADS Seletar Hangar\",\n      \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n      \"latitude\": 1.4167,\n      \"longitude\": 103.8667,\n      \"radiusMeters\": 200,\n      \"maxAccuracyMeters\": 50,\n      \"defaultShiftStart\": \"08:00\",\n      \"defaultShiftEnd\": \"17:00\",\n      \"lateGraceMinutes\": 10,\n      \"isActive\": true,\n      \"timezone\": \"Asia/Singapore\",\n      \"updatedUtc\": \"2026-12-16T13:01:58Z\",\n      \"employeeCount\": 0\n    }\n  ]\n}"
             }
           ]
         },
@@ -7630,7 +7778,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 150,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"09:00\",\n    \"defaultShiftEnd\": \"18:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:51Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 150,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"09:00\",\n    \"defaultShiftEnd\": \"18:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:54Z\"\n  }\n}"
             }
           ]
         },
@@ -7728,7 +7876,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             }
           ]
         },
@@ -7798,7 +7946,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": false,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": false,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             },
             {
               "name": "409 People still based there",
@@ -7907,7 +8055,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 2,\n    \"name\": \"LEADS Seletar Hangar\",\n    \"address\": \"1 Seletar Aerospace Drive, Singapore\",\n    \"latitude\": 1.4167,\n    \"longitude\": 103.8667,\n    \"radiusMeters\": 250,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:00\",\n    \"defaultShiftEnd\": \"17:00\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             }
           ]
         },
@@ -8143,7 +8291,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             }
           ]
         },
@@ -8201,7 +8349,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"NDT Field Crew\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"members\": [\n        {\n          \"id\": 4,\n          \"name\": \"John Lim\",\n          \"initials\": \"JL\"\n        },\n        {\n          \"id\": 3,\n          \"name\": \"Mark Tan\",\n          \"initials\": \"MT\"\n        }\n      ],\n      \"createdUtc\": \"2026-12-16T10:02:55Z\"\n    }\n  ]\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": [\n    {\n      \"id\": 1,\n      \"name\": \"NDT Field Crew\",\n      \"office\": {\n        \"id\": 1,\n        \"name\": \"LEADS Office Geofence\"\n      },\n      \"members\": [\n        {\n          \"id\": 4,\n          \"name\": \"John Lim\",\n          \"initials\": \"JL\"\n        },\n        {\n          \"id\": 3,\n          \"name\": \"Mark Tan\",\n          \"initials\": \"MT\"\n        }\n      ],\n      \"createdUtc\": \"2026-12-16T13:01:58Z\"\n    }\n  ]\n}"
             }
           ]
         },
@@ -8271,7 +8419,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             }
           ]
         },
@@ -8369,7 +8517,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew A\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      {\n        \"id\": 5,\n        \"name\": \"Sarah Lee\",\n        \"initials\": \"SL\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T10:02:55Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"NDT Field Crew A\",\n    \"office\": {\n      \"id\": 1,\n      \"name\": \"LEADS Office Geofence\"\n    },\n    \"members\": [\n      {\n        \"id\": 4,\n        \"name\": \"John Lim\",\n        \"initials\": \"JL\"\n      },\n      {\n        \"id\": 3,\n        \"name\": \"Mark Tan\",\n        \"initials\": \"MT\"\n      },\n      {\n        \"id\": 5,\n        \"name\": \"Sarah Lee\",\n        \"initials\": \"SL\"\n      }\n    ],\n    \"createdUtc\": \"2026-12-16T13:01:58Z\"\n  }\n}"
             }
           ]
         },
@@ -8503,7 +8651,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 150,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"09:00\",\n    \"defaultShiftEnd\": \"18:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:51Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 150,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"09:00\",\n    \"defaultShiftEnd\": \"18:00\",\n    \"lateGraceMinutes\": 10,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:54Z\"\n  }\n}"
             }
           ]
         },
@@ -8589,7 +8737,7 @@
                 }
               ],
               "cookie": [],
-              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 200,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:30\",\n    \"defaultShiftEnd\": \"17:30\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T10:02:56Z\"\n  }\n}"
+              "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": 1,\n    \"name\": \"LEADS Office Geofence\",\n    \"address\": \"123 Aerospace Tech Park, Singapore\",\n    \"latitude\": 1.417,\n    \"longitude\": 103.868,\n    \"radiusMeters\": 200,\n    \"maxAccuracyMeters\": 50,\n    \"defaultShiftStart\": \"08:30\",\n    \"defaultShiftEnd\": \"17:30\",\n    \"lateGraceMinutes\": 15,\n    \"isActive\": true,\n    \"timezone\": \"Asia/Singapore\",\n    \"updatedUtc\": \"2026-12-16T13:01:59Z\"\n  }\n}"
             },
             {
               "name": "403 Admin token (office settings)",

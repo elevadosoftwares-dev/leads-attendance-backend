@@ -482,11 +482,22 @@ paths:
         the nearest office whose geofence contains the fix. Only one open shift and one shift per work date are allowed (`ALREADY_CLOCKED_IN`).
         Lateness is computed on the server: late when clock-in is strictly after work date + shift start +
         the office's `lateGraceMinutes` (Singapore time; set by the super admin).
+
+        Send `device` with every clock-in. The phone is never a reason to refuse: the first phone an employee
+        clocks in from becomes their registered phone, and a clock-in on another phone, on a phone registered to
+        someone else, on a phone someone else used that day, or without `device` is flagged for admins in
+        `/admin/reports/suspicious-clock-ins`. A phone that belongs to, or was used today by, someone else also
+        notifies the person's admins at once (`SUSPICIOUS_CLOCK_IN`).
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/LocationFix' }
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/LocationFix'
+                - type: object
+                  properties:
+                    device: { $ref: '#/components/schemas/ClientDevice' }
       responses:
         '201':
           description: Clocked in
@@ -546,6 +557,8 @@ paths:
         only when `CLOCK_OUT_REQUIRES_GEOFENCE=true`. Each task in `carryOverTaskIds` must belong to the caller
         (`403 FORBIDDEN`) and not be COMPLETED (`400 VALIDATION_ERROR`); it becomes `CARRIED_OVER` and its due
         time moves to the same local time on the next work day (Mon–Fri).
+        Send `device` as at clock-in: a clock-out on another phone than the clock-in is flagged, and one on a
+        phone someone else used that day also notifies the person's admins.
       requestBody:
         required: true
         content:
@@ -563,6 +576,7 @@ paths:
                       type: array
                       items: { type: integer }
                       default: []
+                    device: { $ref: '#/components/schemas/ClientDevice' }
       responses:
         '200':
           description: Clocked out
@@ -1278,6 +1292,21 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/AdminUser' }
         '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/users/{id}/device:
+    delete:
+      tags: [Admin]
+      operationId: adminResetUserDevice
+      summary: Forget a person's registered phone
+      description: |
+        For when someone changes phones: the next phone they clock in from becomes their registered phone.
+        Admins may reset employees of the offices they manage; only the super admin resets admins.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { $ref: '#/components/responses/AdminUser' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2608,6 +2637,45 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /admin/reports/suspicious-clock-ins:
+    get:
+      tags: [Admin]
+      operationId: adminSuspiciousClockInsReport
+      summary: Clock-ins that may have been made for someone else
+      description: |
+        Employees' attendance (offices you manage, by home office) flagged by the phone used, one item per record,
+        newest day first and the worst first on a day. Reasons and severities:
+        `SHARED_DEVICE` (HIGH: someone else clocked in or out on the same phone that day),
+        `OTHER_USERS_DEVICE` (HIGH: clocked in on a phone registered to someone else),
+        `NEW_DEVICE` (MEDIUM: a different phone from the person's registered one),
+        `CLOCK_OUT_OTHER_DEVICE` (MEDIUM: clocked out on another phone than the clock-in),
+        `NO_DEVICE_INFO` (LOW: the app sent no phone details, e.g. an older app version).
+        Records from before device binding and records entered by hand are never flagged.
+        Only the summary view exists; `format=csv` downloads it.
+      parameters:
+        - { $ref: '#/components/parameters/ReportFrom' }
+        - { $ref: '#/components/parameters/ReportTo' }
+        - name: officeId
+          in: query
+          description: Narrow to one office you manage (403 for any other).
+          schema: { type: integer }
+        - { $ref: '#/components/parameters/ReportFormat' }
+      responses:
+        '200':
+          description: The report, or a CSV file with `format=csv`.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/SuspiciousClockInReport' }
+            text/csv:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2925,6 +2993,16 @@ components:
           type: array
           description: Extra offices this person may clock in at.
           items: { $ref: '#/components/schemas/OfficeRef' }
+        device:
+          description: The phone this person's clock-ins are checked against; null until their first clock-in from the app, or after a reset.
+          oneOf:
+            - type: object
+              required: [name, platform, registeredUtc]
+              properties:
+                name: { type: [string, 'null'], example: Samsung SM-A515F }
+                platform: { type: [string, 'null'], enum: [android, ios, null] }
+                registeredUtc: { type: string, format: date-time }
+            - type: 'null'
     Office:
       type: object
       required: [id, name, address, latitude, longitude, radiusMeters, maxAccuracyMeters]
@@ -2948,6 +3026,95 @@ components:
         longitude: { type: number, minimum: -180, maximum: 180 }
         accuracy: { type: number, minimum: 0, description: Horizontal accuracy in meters. }
         isMocked: { type: boolean }
+
+    ClientDevice:
+      type: object
+      description: |
+        The phone the request is made from. `id` is the app's stable device id: the Android ID on Android, an id
+        kept in the Keychain on iOS (both survive reinstalling the app). Only a SHA-256 hash of it is stored.
+        Optional for older app versions, whose clock-ins are flagged `NO_DEVICE_INFO`.
+      required: [id]
+      properties:
+        id: { type: string, minLength: 8, maxLength: 200 }
+        name: { type: [string, 'null'], maxLength: 100, example: Samsung SM-A515F }
+        platform: { type: [string, 'null'], enum: [android, ios, null] }
+
+    DeviceRef:
+      type: object
+      required: [name, platform]
+      properties:
+        name: { type: [string, 'null'], example: Pixel 7 }
+        platform: { type: [string, 'null'], example: android }
+
+    SuspiciousSeverity: { type: string, enum: [HIGH, MEDIUM, LOW] }
+
+    SuspiciousClockIn:
+      type: object
+      required:
+        [
+          attendanceId,
+          workDate,
+          user,
+          office,
+          clockInUtc,
+          clockOutUtc,
+          timezone,
+          clockInDevice,
+          clockOutDevice,
+          registeredDevice,
+          sharedWith,
+          severity,
+          reasons,
+        ]
+      properties:
+        attendanceId: { type: integer }
+        workDate: { $ref: '#/components/schemas/WorkDate' }
+        user: { $ref: '#/components/schemas/UserRef' }
+        office: { $ref: '#/components/schemas/OfficeRef' }
+        clockInUtc: { type: string, format: date-time }
+        clockOutUtc: { type: [string, 'null'], format: date-time }
+        timezone: { type: string, description: The timezone the shift's local times are shown in. }
+        clockInDevice: { oneOf: [{ $ref: '#/components/schemas/DeviceRef' }, { type: 'null' }] }
+        clockOutDevice: { oneOf: [{ $ref: '#/components/schemas/DeviceRef' }, { type: 'null' }] }
+        registeredDevice:
+          description: The person's registered phone now (it may have been reset since).
+          oneOf: [{ $ref: '#/components/schemas/DeviceRef' }, { type: 'null' }]
+        sharedWith:
+          type: array
+          description: People who clocked in or out on the same phone that day.
+          items: { $ref: '#/components/schemas/UserRef' }
+        severity: { $ref: '#/components/schemas/SuspiciousSeverity' }
+        reasons:
+          type: array
+          description: Worst first.
+          items:
+            type: object
+            required: [code, severity, message]
+            properties:
+              code:
+                type: string
+                enum: [SHARED_DEVICE, OTHER_USERS_DEVICE, NEW_DEVICE, CLOCK_OUT_OTHER_DEVICE, NO_DEVICE_INFO]
+              severity: { $ref: '#/components/schemas/SuspiciousSeverity' }
+              message: { type: string, example: Clocked in on the phone registered to Mark Tan }
+
+    SuspiciousClockInReport:
+      type: object
+      required: [from, to, items, totals]
+      properties:
+        from: { $ref: '#/components/schemas/WorkDate' }
+        to: { $ref: '#/components/schemas/WorkDate' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SuspiciousClockIn' }
+        totals:
+          type: object
+          required: [records, people, high, medium, low]
+          properties:
+            records: { type: integer }
+            people: { type: integer }
+            high: { type: integer }
+            medium: { type: integer }
+            low: { type: integer }
 
     Attendance:
       type: object
@@ -3314,9 +3481,27 @@ components:
       allOf:
         - $ref: '#/components/schemas/Attendance'
         - type: object
-          required: [user]
+          required: [user, devices]
           properties:
             user: { $ref: '#/components/schemas/UserRef' }
+            devices:
+              type: object
+              description: The phones the shift was clocked in and out on (null for older and hand-entered records).
+              required: [clockIn, clockOut]
+              properties:
+                clockIn:
+                  oneOf:
+                    - allOf:
+                        - $ref: '#/components/schemas/DeviceRef'
+                        - type: object
+                          required: [check]
+                          properties:
+                            check:
+                              type: string
+                              enum: [MATCH, REGISTERED, MISMATCH, OTHER_USER, MISSING]
+                              description: How the phone compared with the person's registered phone at clock-in.
+                    - type: 'null'
+                clockOut: { oneOf: [{ $ref: '#/components/schemas/DeviceRef' }, { type: 'null' }] }
 
     UpdateLeaveRequest:
       type: object
@@ -3338,7 +3523,7 @@ components:
         body: { type: string }
         type:
           type: [string, 'null']
-          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, ...).
+          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SUSPICIOUS_CLOCK_IN, ...).
           example: TASK
         data:
           type: object

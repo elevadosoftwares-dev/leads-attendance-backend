@@ -223,6 +223,7 @@ describe('POST /admin/users', () => {
       createdUtc: expect.stringMatching(/Z$/),
       office: { id: officeId, name: 'LEADS Office Geofence' },
       linkedOffices: [],
+      device: null,
     });
     const session = await login('grace.ong@leads-ndt.com', NEW_PASSWORD);
     expect(session.status).toBe(200);

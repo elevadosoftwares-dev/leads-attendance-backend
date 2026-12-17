@@ -18,11 +18,17 @@ export interface UserRow {
   IsActive: boolean;
   Status: UserStatus;
   CreatedUtc: Date;
+  /** The registered phone (hash of its device id) that clock-ins are checked against; null until the first one. */
+  DeviceHash: string | null;
+  DeviceName: string | null;
+  DevicePlatform: string | null;
+  DeviceRegisteredUtc: Date | null;
 }
 
 const USER_COLUMNS = `UserId, Name, Email, PasswordHash, Role, OfficeId,
   (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = Users.OfficeId) AS OfficeName,
-  ShiftStart, ShiftEnd, IsActive, Status, CreatedUtc`;
+  ShiftStart, ShiftEnd, IsActive, Status, CreatedUtc,
+  DeviceHash, DeviceName, DevicePlatform, DeviceRegisteredUtc`;
 
 export async function findUserByEmail(email: string): Promise<UserRow | null> {
   const request = await createRequest();

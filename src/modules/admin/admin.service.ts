@@ -15,6 +15,7 @@ import {
 import type { AuthUser } from '../auth/auth.types';
 import { shiftTimezone, toAttendanceDto, type AttendanceDto } from '../attendance/attendance.mapper';
 import * as attendanceRepo from '../attendance/attendance.repository';
+import type { AttendanceRow, DeviceCheck } from '../attendance/attendance.repository';
 import { getHistory } from '../attendance/attendance.service';
 import { ALL_OFFICES, assertUserInScope, officeFilter, scopeOf } from '../offices/office-scope';
 import { findOffice, findOfficeForUser } from '../offices/offices.repository';
@@ -261,7 +262,26 @@ export async function listReports(actor: AuthUser, opts: { date?: string; office
 
 // ---------- Attendance records (view, correct, delete) ----------
 
-export type AdminAttendanceDto = AttendanceDto & { user: UserRef };
+/** What admins see of the phones a shift was clocked in and out on (null for older and manual records). */
+export interface AttendanceDevicesDto {
+  clockIn: { name: string | null; platform: string | null; check: DeviceCheck } | null;
+  clockOut: { name: string | null; platform: string | null } | null;
+}
+
+export type AdminAttendanceDto = AttendanceDto & { user: UserRef; devices: AttendanceDevicesDto };
+
+function devicesOf(record: AttendanceRow): AttendanceDevicesDto {
+  return {
+    clockIn:
+      record.InDeviceCheck === null
+        ? null
+        : { name: record.InDeviceName, platform: record.InDevicePlatform, check: record.InDeviceCheck },
+    clockOut:
+      record.OutDeviceHash === null
+        ? null
+        : { name: record.OutDeviceName, platform: record.OutDevicePlatform },
+  };
+}
 
 async function requireRecordInScope(actor: AuthUser, attendanceId: number) {
   const record = await attendanceRepo.findAttendanceById(attendanceId);
@@ -274,7 +294,11 @@ async function adminAttendanceDto(attendanceId: number): Promise<AdminAttendance
   const record = await attendanceRepo.findAttendanceById(attendanceId);
   if (!record) throw AppError.notFound('Attendance record not found');
   const user = await findUserById(record.UserId);
-  return { ...toAttendanceDto(record), user: userRef(record.UserId, user?.Name ?? '') };
+  return {
+    ...toAttendanceDto(record),
+    user: userRef(record.UserId, user?.Name ?? ''),
+    devices: devicesOf(record),
+  };
 }
 
 export async function getAttendanceRecord(

@@ -38,6 +38,7 @@ import type { TaskSummary } from '../tasks/tasks.types';
 import { findUserById } from '../users/users.repository';
 import { correctionOf, shiftTimezone, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
 import * as repo from './attendance.repository';
+import * as devices from './device.service';
 import type { ClockInInput, ClockOutInput } from './attendance.schemas';
 
 export type AttendanceStatus = 'NOT_CLOCKED_IN' | 'CLOCKED_IN' | 'CLOCKED_OUT';
@@ -210,6 +211,9 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
     !context.weekendOff &&
     context.leave?.halfDay !== 'AM' &&
     computeIsLate(now, workDate, fromTimeColumn(user.ShiftStart), office.LateGraceMinutes);
+  // The phone is checked, never refused: anything odd is flagged for admins.
+  const device = devices.toStoredDevice(input.device);
+  const deviceCheck = await devices.checkClockInDevice(user, device);
   let attendanceId: number;
   try {
     attendanceId = await repo.insertGeofenceClockIn(
@@ -225,6 +229,7 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
         distanceMeters: distance,
       },
       companyTimezone(),
+      { device, check: deviceCheck.check },
     );
   } catch (err) {
     // A concurrent clock-in won the race: the open-shift / one-per-day unique indexes reject this one.
@@ -232,8 +237,17 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
     throw err;
   }
 
+  await devices.afterClockIn(userId, device, deviceCheck.check);
   const record = await repo.findAttendanceById(attendanceId);
   realtime.attendanceChanged(userId);
+  void devices.alertIfShared({
+    user,
+    action: 'clocked in',
+    attendanceId,
+    workDate,
+    device,
+    owners: deviceCheck.owners,
+  });
   return toAttendanceDto(record!);
 }
 
@@ -258,8 +272,9 @@ export async function clockOut(
 ): Promise<{ attendance: AttendanceDto; reportId: number }> {
   const now = nowUtc();
   const carryOverIds = [...new Set(input.carryOverTaskIds)];
+  const device = devices.toStoredDevice(input.device);
 
-  const { attendanceId, reportId } = await withTransaction(async (tx) => {
+  const { attendanceId, reportId, workDate } = await withTransaction(async (tx) => {
     const open = await repo.findOpenShift(userId, tx, { lock: true });
     if (!open) throw noOpenShift();
 
@@ -329,12 +344,18 @@ export async function clockOut(
         distanceMeters: distance,
       },
       tx,
+      device,
     );
-    return { attendanceId: open.AttendanceId, reportId };
+    return { attendanceId: open.AttendanceId, reportId, workDate: fromDateColumn(open.WorkDate) };
   });
 
   const record = await repo.findAttendanceById(attendanceId);
   realtime.attendanceChanged(userId);
+  // A clock-out on the clock-in phone was already checked at clock-in; only a different phone is news.
+  if (device && device.hash !== record?.InDeviceHash) {
+    const user = await findUserById(userId);
+    if (user) void devices.alertIfShared({ user, action: 'clocked out', attendanceId, workDate, device });
+  }
   if (carryOverIds.length > 0) {
     const rows = await Promise.all(carryOverIds.map((id) => tasksRepo.findTaskById(id)));
     const assignees = await tasksRepo.listAssignees(carryOverIds);

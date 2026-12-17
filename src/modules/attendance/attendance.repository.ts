@@ -1,4 +1,5 @@
 import { createRequest, dateParam, sql, type Queryable } from '../../db/pool';
+import type { StoredDevice } from './device.repository';
 
 export interface AttendanceRow {
   AttendanceId: number;
@@ -19,7 +20,18 @@ export interface AttendanceRow {
   EditReason: string | null;
   /** The company timezone the shift was recorded under; null for older records (use the current one). */
   Timezone: string | null;
+  /** The phone clocked in and out on (hash, as the app named it); null for older and manual records. */
+  InDeviceHash: string | null;
+  InDeviceName: string | null;
+  InDevicePlatform: string | null;
+  InDeviceCheck: DeviceCheck | null;
+  OutDeviceHash: string | null;
+  OutDeviceName: string | null;
+  OutDevicePlatform: string | null;
 }
+
+/** How a clock-in phone compared with the person's registered phone (see migration 014). */
+export type DeviceCheck = 'MATCH' | 'REGISTERED' | 'MISMATCH' | 'OTHER_USER' | 'MISSING';
 
 const ATTENDANCE_COLUMNS = `
   a.AttendanceId, a.UserId, a.WorkDate, a.ClockInUtc, a.ClockOutUtc,
@@ -27,6 +39,8 @@ const ATTENDANCE_COLUMNS = `
   a.Method, a.IsLate, a.InDistanceMeters, a.OfficeId,
   (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = a.OfficeId) AS OfficeName,
   a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason, a.Timezone,
+  a.InDeviceHash, a.InDeviceName, a.InDevicePlatform, a.InDeviceCheck,
+  a.OutDeviceHash, a.OutDeviceName, a.OutDevicePlatform,
   (SELECT e.Name FROM dbo.Users e WHERE e.UserId = a.EditedBy) AS EditedByName`;
 
 /** The user's open shift, if any. `lock` takes an update lock for the rest of the transaction. */
@@ -86,6 +100,7 @@ export async function insertGeofenceClockIn(
   isLate: boolean,
   location: LocationFix,
   timezone: string,
+  device: { device: StoredDevice | null; check: DeviceCheck },
 ): Promise<number> {
   const request = await createRequest();
   const result = await request
@@ -99,12 +114,17 @@ export async function insertGeofenceClockIn(
     .input('isLate', sql.Bit, isLate)
     .input('officeId', sql.Int, officeId)
     .input('timezone', sql.NVarChar(64), timezone)
+    .input('deviceHash', sql.Char(64), device.device?.hash ?? null)
+    .input('deviceName', sql.NVarChar(100), device.device?.name ?? null)
+    .input('devicePlatform', sql.NVarChar(10), device.device?.platform ?? null)
+    .input('deviceCheck', sql.NVarChar(12), device.check)
     .query<{ AttendanceId: number }>(
       `INSERT INTO dbo.Attendance (UserId, OfficeId, WorkDate, ClockInUtc, InLat, InLng, InAccuracy, InDistanceMeters,
-                                   Method, IsLate, Timezone)
+                                   Method, IsLate, Timezone, InDeviceHash, InDeviceName, InDevicePlatform,
+                                   InDeviceCheck)
        OUTPUT INSERTED.AttendanceId
        VALUES (@userId, @officeId, @workDate, @clockIn, @lat, @lng, @accuracy, @distance, N'GEOFENCE', @isLate,
-               @timezone)`,
+               @timezone, @deviceHash, @deviceName, @devicePlatform, @deviceCheck)`,
     );
   return result.recordset[0]!.AttendanceId;
 }
@@ -114,10 +134,14 @@ export async function closeShift(
   clockOutUtc: Date,
   location: LocationFix | null,
   db?: Queryable,
+  device: StoredDevice | null = null,
 ): Promise<void> {
   const request = await createRequest(db);
   await request
     .input('id', sql.Int, attendanceId)
+    .input('deviceHash', sql.Char(64), device?.hash ?? null)
+    .input('deviceName', sql.NVarChar(100), device?.name ?? null)
+    .input('devicePlatform', sql.NVarChar(10), device?.platform ?? null)
     .input('clockOut', sql.DateTime2(0), clockOutUtc)
     .input('lat', sql.Decimal(9, 6), location?.latitude ?? null)
     .input('lng', sql.Decimal(9, 6), location?.longitude ?? null)
@@ -126,7 +150,8 @@ export async function closeShift(
     .query(
       `UPDATE dbo.Attendance
           SET ClockOutUtc = @clockOut, OutLat = @lat, OutLng = @lng, OutAccuracy = @accuracy,
-              OutDistanceMeters = @distance, UpdatedUtc = SYSUTCDATETIME()
+              OutDistanceMeters = @distance, OutDeviceHash = @deviceHash, OutDeviceName = @deviceName,
+              OutDevicePlatform = @devicePlatform, UpdatedUtc = SYSUTCDATETIME()
         WHERE AttendanceId = @id AND ClockOutUtc IS NULL`,
     );
 }

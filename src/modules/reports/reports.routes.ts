@@ -8,6 +8,7 @@ import { ok } from '../../utils/apiResponse';
 import { currentMonth, monthRange, todayWorkDate } from '../../utils/time';
 import * as daily from './daily.service';
 import * as service from './reports.service';
+import * as suspicious from './suspicious.service';
 
 /** The longest range one report may cover. */
 export const MAX_REPORT_DAYS = 366;
@@ -100,6 +101,14 @@ adminReportsRouter.get(
   reportHandler('tasks', {
     summary: builder(service.taskReport, service.taskCsv),
     daily: builder(daily.dailyTaskReport, daily.dailyTaskCsv),
+  }),
+);
+// Clock-ins that may have been made for someone else, judged by the phone used (summary view only).
+adminReportsRouter.get(
+  '/suspicious-clock-ins',
+  validate({ query: reportQuery }),
+  reportHandler('suspicious-clock-ins', {
+    summary: builder(suspicious.suspiciousReport, suspicious.suspiciousCsv),
   }),
 );
 adminReportsRouter.get(

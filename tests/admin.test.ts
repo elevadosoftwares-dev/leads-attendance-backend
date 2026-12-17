@@ -184,6 +184,7 @@ describe('GET /admin/users', () => {
       createdUtc: expect.stringMatching(/Z$/),
       office: { id: officeId, name: 'LEADS Office Geofence' },
       linkedOffices: [],
+      device: null,
     });
     expect((await request(app).get('/api/v1/admin/users?role=BOSS').set(auth(admin))).status).toBe(400);
   });

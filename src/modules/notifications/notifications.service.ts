@@ -12,7 +12,7 @@ export interface NotificationDto {
   id: number;
   title: string;
   body: string;
-  /** The push's data.type: TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SHIFT_REMINDER, ... */
+  /** The push's data.type: TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SHIFT_REMINDER, SUSPICIOUS_CLOCK_IN, ... */
   type: string | null;
   /** The push's data payload (all strings), e.g. { taskId: "12" }. */
   data: Record<string, string>;

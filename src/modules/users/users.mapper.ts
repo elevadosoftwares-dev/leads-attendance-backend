@@ -60,6 +60,24 @@ export interface AdminUserDto {
    * Other offices: for an employee, where they may also clock in; for an admin, other offices they manage.
    */
   linkedOffices: { id: number; name: string }[];
+  /** The phone this person's clock-ins are checked against; null until their first clock-in from the app. */
+  device: RegisteredDeviceDto | null;
+}
+
+export interface RegisteredDeviceDto {
+  /** As the app named it, e.g. "Samsung SM-A515F" (null if the app sent no name). */
+  name: string | null;
+  platform: string | null;
+  registeredUtc: string;
+}
+
+export function registeredDeviceOf(row: UserRow): RegisteredDeviceDto | null {
+  if (row.DeviceHash === null || row.DeviceRegisteredUtc === null) return null;
+  return {
+    name: row.DeviceName,
+    platform: row.DevicePlatform,
+    registeredUtc: isoUtc(row.DeviceRegisteredUtc),
+  };
 }
 
 export function toAdminUserDto(
@@ -78,5 +96,6 @@ export function toAdminUserDto(
     createdUtc: isoUtc(row.CreatedUtc),
     office: { id: row.OfficeId, name: row.OfficeName },
     linkedOffices,
+    device: registeredDeviceOf(row),
   };
 }

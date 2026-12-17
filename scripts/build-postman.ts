@@ -404,6 +404,8 @@ async function main() {
   });
 
   const fix = { latitude: OFFICE.lat, longitude: OFFICE.lng, accuracy: 8, isMocked: false };
+  // The phone the app sends with every clock-in and clock-out (its id is stored only as a hash).
+  const device = { id: 'a1b2c3d4e5f60718', name: 'Samsung SM-A515F', platform: 'android' };
   const credentials = (emailVar: string, passwordVar: string) =>
     `{\n  "email": "{{${emailVar}}}",\n  "password": "{{${passwordVar}}}"\n}`;
   const saveToken = (variable: string) =>
@@ -603,7 +605,7 @@ async function main() {
     method: 'post',
     path: '/attendance/clock-in',
     auth: 'employee',
-    body: fix,
+    body: { ...fix, device },
     expect: 201,
   });
   await exec({
@@ -703,6 +705,7 @@ async function main() {
       blockers: 'Waiting for the eddy current probe to be recalibrated.',
       notes: null,
       carryOverTaskIds: [carryTask],
+      device,
     },
     expect: 200,
   });
@@ -945,6 +948,7 @@ async function main() {
     ['adminAttendanceReport', 'attendance', 'Attendance report'],
     ['adminTaskReport', 'tasks', 'Task report'],
     ['adminLeaveReport', 'leaves', 'Leave report'],
+    ['adminSuspiciousClockInsReport', 'suspicious-clock-ins', 'Suspicious clock-ins'],
   ] as const) {
     await exec({
       op,
@@ -1413,6 +1417,16 @@ async function main() {
     name: 'Reactivate user',
     method: 'post',
     path: '/admin/users/:id/reactivate',
+    params: { id: sarah.id },
+    auth: 'admin',
+    expect: 200,
+  });
+  await exec({
+    op: 'adminResetUserDevice',
+    folder: 'Admin: users',
+    name: 'Reset registered phone',
+    method: 'delete',
+    path: '/admin/users/:id/device',
     params: { id: sarah.id },
     auth: 'admin',
     expect: 200,

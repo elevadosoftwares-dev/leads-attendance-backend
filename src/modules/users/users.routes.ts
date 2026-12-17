@@ -22,3 +22,4 @@ adminUsersRouter.post(
 );
 adminUsersRouter.post('/:id/reject', validate({ params: idParam }), asyncHandler(controller.reject));
 adminUsersRouter.post('/:id/reactivate', validate({ params: idParam }), asyncHandler(controller.reactivate));
+adminUsersRouter.delete('/:id/device', validate({ params: idParam }), asyncHandler(controller.resetDevice));

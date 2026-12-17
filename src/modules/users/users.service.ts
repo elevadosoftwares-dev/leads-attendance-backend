@@ -6,6 +6,7 @@ import { assertShiftOrder } from '../../utils/shift';
 import * as authRepo from '../auth/auth.repository';
 import { BCRYPT_COST, emailTaken, requireActiveOffice } from '../auth/auth.service';
 import type { AuthUser, Role } from '../auth/auth.types';
+import * as deviceRepo from '../attendance/device.repository';
 import * as devicesRepo from '../devices/devices.repository';
 import { assertUserInScope, inScope, officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
 import * as officesRepo from '../offices/offices.repository';
@@ -242,6 +243,21 @@ export async function reactivateUser(actor: AuthUser, userId: number): Promise<A
     await usersRepo.setUserStatus(userId, 'ACTIVE', tx);
   });
   realtime.attendanceChanged(userId);
+  return requireUserDto(userId);
+}
+
+/**
+ * Forgets the person's registered phone, e.g. after they changed phones: the next phone they clock in from
+ * becomes the registered one. Admins may do this for employees they manage; the super admin also for admins.
+ */
+export async function resetDevice(actor: AuthUser, userId: number): Promise<AdminUserDto> {
+  await assertUserInScope(actor, userId);
+  await withTransaction(async (tx) => {
+    const user = await usersRepo.findUserForUpdate(userId, tx);
+    if (!user) throw AppError.notFound('User not found');
+    assertCanManage(actor, user);
+    await deviceRepo.clearDevice(userId, tx);
+  });
   return requireUserDto(userId);
 }
 
