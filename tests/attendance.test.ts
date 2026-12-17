@@ -258,6 +258,8 @@ describe('GET /me/today', () => {
       status: 'IN_PROGRESS',
       dueUtc: expect.stringMatching(/Z$/),
       attachmentCount: 0,
+      reviewStatus: null,
+      reviewNote: null,
     });
 
     await clockIn(mark, fix(10));
@@ -538,6 +540,7 @@ describe('GET /attendance/history', () => {
       correction: null,
       // Records made before shifts stored their timezone use the current company timezone.
       timezone: 'Asia/Singapore',
+      breakMinutes: 0,
     });
     expect(res.body.data.days[0].durationMinutes).toBeNull();
   });

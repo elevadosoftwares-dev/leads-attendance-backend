@@ -5,9 +5,12 @@ import { AppError } from '../../utils/AppError';
 import { durationToMs } from '../../utils/format';
 import { ROLES, type AuthUser, type Role } from './auth.types';
 
-/** Signs a short-lived access token carrying only `{ sub, role }`. */
-export function signAccessToken(user: AuthUser): string {
-  return jwt.sign({ role: user.role }, env.JWT_ACCESS_SECRET, {
+/**
+ * Signs a short-lived access token carrying `{ sub, role, sv }`. `sv` is the account's session version at
+ * sign-in: signing in again elsewhere bumps it, so this token stops working at once.
+ */
+export function signAccessToken(user: AuthUser, sessionVersion = 0): string {
+  return jwt.sign({ role: user.role, sv: sessionVersion }, env.JWT_ACCESS_SECRET, {
     subject: String(user.id),
     expiresIn: Math.floor(durationToMs(env.JWT_ACCESS_TTL) / 1000),
     algorithm: 'HS256',
@@ -15,14 +18,16 @@ export function signAccessToken(user: AuthUser): string {
 }
 
 /** Verifies an access token; throws `TOKEN_EXPIRED` or `UNAUTHORIZED`. */
-export function verifyAccessToken(token: string): AuthUser {
+export function verifyAccessToken(token: string): AuthUser & { sessionVersion: number } {
   try {
     const payload = jwt.verify(token, env.JWT_ACCESS_SECRET, { algorithms: ['HS256'] });
     if (typeof payload === 'string') throw new Error('Unexpected token payload');
     const id = Number(payload.sub);
     const role = payload.role as Role;
     if (!Number.isInteger(id) || id <= 0 || !ROLES.includes(role)) throw new Error('Malformed token');
-    return { id, role };
+    // Tokens from before session versions count as version 0.
+    const sessionVersion = typeof payload.sv === 'number' ? payload.sv : 0;
+    return { id, role, sessionVersion };
   } catch (err) {
     if (err instanceof jwt.TokenExpiredError) {
       throw new AppError(401, 'TOKEN_EXPIRED', 'Access token has expired');

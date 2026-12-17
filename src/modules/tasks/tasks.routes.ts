@@ -8,6 +8,7 @@ import {
   adminListQuery,
   createTaskBody,
   listTasksQuery,
+  reviewTaskBody,
   statsQuery,
   updateStatusBody,
   updateTaskBody,
@@ -64,3 +65,8 @@ adminTasksRouter.patch(
   asyncHandler(controller.adminUpdate),
 );
 adminTasksRouter.delete('/:id', validate({ params: idParam }), asyncHandler(controller.adminDelete));
+adminTasksRouter.post(
+  '/:id/review',
+  validate({ params: idParam, body: reviewTaskBody }),
+  asyncHandler(controller.adminReview),
+);

@@ -28,6 +28,12 @@ export interface AttendanceRow {
   OutDeviceHash: string | null;
   OutDeviceName: string | null;
   OutDevicePlatform: string | null;
+  /** Minutes of finished breaks (taken off the worked time). */
+  BreakMinutes: number;
+  /** The break in progress, if the person has stepped out. */
+  OpenBreakReason: string | null;
+  OpenBreakNote: string | null;
+  OpenBreakStartUtc: Date | null;
 }
 
 /** How a clock-in phone compared with the person's registered phone (see migration 014). */
@@ -35,12 +41,15 @@ export type DeviceCheck = 'MATCH' | 'REGISTERED' | 'MISMATCH' | 'OTHER_USER' | '
 
 const ATTENDANCE_COLUMNS = `
   a.AttendanceId, a.UserId, a.WorkDate, a.ClockInUtc, a.ClockOutUtc,
-  CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS DurationMinutes,
+  CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END AS DurationMinutes,
   a.Method, a.IsLate, a.InDistanceMeters, a.OfficeId,
   (SELECT o.Name FROM dbo.Offices o WHERE o.OfficeId = a.OfficeId) AS OfficeName,
   a.ManualReason, a.EditedBy, a.EditedUtc, a.EditReason, a.Timezone,
   a.InDeviceHash, a.InDeviceName, a.InDevicePlatform, a.InDeviceCheck,
-  a.OutDeviceHash, a.OutDeviceName, a.OutDevicePlatform,
+  a.OutDeviceHash, a.OutDeviceName, a.OutDevicePlatform, a.BreakMinutes,
+  (SELECT b.Reason FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakReason,
+  (SELECT b.Note FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakNote,
+  (SELECT b.StartUtc FROM dbo.AttendanceBreaks b WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL) AS OpenBreakStartUtc,
   (SELECT e.Name FROM dbo.Users e WHERE e.UserId = a.EditedBy) AS EditedByName`;
 
 /** The user's open shift, if any. `lock` takes an update lock for the rest of the transaction. */

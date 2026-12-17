@@ -1,6 +1,7 @@
 import { fromDateColumn, withTransaction } from '../db/pool';
 import { shiftTimezone } from '../modules/attendance/attendance.mapper';
 import * as attendanceRepo from '../modules/attendance/attendance.repository';
+import * as breaksRepo from '../modules/attendance/breaks.repository';
 import { realtime } from '../services/realtime.service';
 import { logger } from '../utils/logger';
 import { combineWorkDateAndTime, toWorkDate } from '../utils/time';
@@ -42,6 +43,9 @@ export async function runAutoClockOut(asOf: Date = new Date()): Promise<number[]
             tx,
           );
         }
+        // Still stepped out at the end of the day: the break ends at the cut-off.
+        const openBreak = await breaksRepo.findOpenBreak(shift.UserId, tx, { lock: true });
+        if (openBreak) await breaksRepo.endBreak(openBreak.BreakId, clockOut, 'AUTO', null, tx);
         await attendanceRepo.closeShift(shift.AttendanceId, clockOut, null, tx);
         return true;
       });

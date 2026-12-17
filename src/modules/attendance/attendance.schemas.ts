@@ -48,6 +48,19 @@ export const clockOutBody = z.object({
   device: deviceField,
 });
 
+export const stepOutBody = z.object({
+  reason: z.enum(['PERMISSION', 'LUNCH', 'PERSONAL', 'OFFICIAL']),
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .nullish()
+    .transform((v) => (v ? v : null)),
+});
+
+/** Coming back in: a fix inside the office geofence, like a clock-in. */
+export const backInBody = z.object({ ...locationFields, device: deviceField });
+
 export const historyQuery = z.object({
   month: z
     .string()
@@ -56,4 +69,6 @@ export const historyQuery = z.object({
 });
 
 export type ClockInInput = z.infer<typeof clockInBody>;
+export type StepOutInput = z.infer<typeof stepOutBody>;
+export type BackInInput = z.infer<typeof backInBody>;
 export type ClockOutInput = z.infer<typeof clockOutBody>;

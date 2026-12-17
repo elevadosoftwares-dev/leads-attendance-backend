@@ -68,8 +68,36 @@ export const adminListQuery = z.object({
   teamId: z.coerce.number().int().positive().optional(),
   officeId: z.coerce.number().int().positive().optional(),
   date: workDateString.optional(),
+  /** `PENDING`: only tasks with a part waiting for approval. */
+  review: z.enum(['PENDING']).optional(),
   ...paginationQuery,
 });
+
+/**
+ * An admin's decision on one person's part: approve it, send it back (with a note saying what to fix), or hand it
+ * to someone else.
+ */
+export const reviewTaskBody = z.discriminatedUnion('decision', [
+  z.object({ decision: z.literal('APPROVE'), userId: z.number().int().positive() }),
+  z.object({
+    decision: z.literal('SEND_BACK'),
+    userId: z.number().int().positive(),
+    note: z.string().trim().min(1, 'Say what needs to change').max(500),
+  }),
+  z.object({
+    decision: z.literal('REASSIGN'),
+    userId: z.number().int().positive(),
+    toUserId: z.number().int().positive(),
+    note: z
+      .string()
+      .trim()
+      .max(500)
+      .nullish()
+      .transform((v) => (v ? v : null)),
+  }),
+]);
+
+export type ReviewTaskInput = z.infer<typeof reviewTaskBody>;
 
 export const statsQuery = z.object({
   officeId: z.coerce.number().int().positive().optional(),

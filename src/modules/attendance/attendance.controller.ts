@@ -12,6 +12,14 @@ export async function clockIn(req: Request, res: Response) {
   ok(res, await attendanceService.clockIn(currentUser(req).id, req.body), 201);
 }
 
+export async function stepOut(req: Request, res: Response) {
+  ok(res, await attendanceService.stepOut(currentUser(req).id, req.body), 201);
+}
+
+export async function backIn(req: Request, res: Response) {
+  ok(res, await attendanceService.backIn(currentUser(req).id, req.body));
+}
+
 export async function getCurrent(req: Request, res: Response) {
   ok(res, await attendanceService.getCurrentShift(currentUser(req).id));
 }

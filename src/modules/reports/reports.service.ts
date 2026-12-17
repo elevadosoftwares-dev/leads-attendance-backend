@@ -38,7 +38,10 @@ export interface AttendanceReportRow extends PersonColumns {
   absent: number;
   /** Holidays for the person's office on weekdays up to today. */
   holidays: number;
+  /** Worked minutes (time away not counted). */
   totalMinutes: number;
+  /** Minutes away on breaks (step out / back in). */
+  awayMinutes: number;
   /** Average over closed shifts. */
   avgMinutes: number;
   /** present / (present + absent), as a percentage. */
@@ -58,7 +61,10 @@ export interface AttendanceReport {
 
 export interface TaskReportRow extends PersonColumns {
   assigned: number;
+  /** Done and approved. */
   completed: number;
+  /** Done, waiting for approval. */
+  awaitingApproval: number;
   inProgress: number;
   todo: number;
   carriedOver: number;
@@ -176,6 +182,7 @@ export async function attendanceReport(actor: AuthUser, range: ReportRange): Pro
       absent,
       holidays: scheduled.length - workDays.length,
       totalMinutes,
+      awayMinutes: mine.reduce((t, a) => t + (a.BreakMinutes ?? 0), 0),
       avgMinutes: closed.length === 0 ? 0 : Math.round(totalMinutes / closed.length),
       attendanceRate: percent(workedOnWorkDays, workedOnWorkDays + absent),
     };
@@ -203,6 +210,7 @@ export async function attendanceReport(actor: AuthUser, range: ReportRange): Pro
       absent: totalAbsent,
       holidays,
       totalMinutes,
+      awayMinutes: sum(rows, 'awayMinutes'),
       avgMinutes: closedShifts.length === 0 ? 0 : Math.round(totalMinutes / closedShifts.length),
       attendanceRate: percent(workedOnWorkDaysTotal, workedOnWorkDaysTotal + totalAbsent),
     },
@@ -224,6 +232,7 @@ export async function taskReport(actor: AuthUser, range: ReportRange): Promise<T
       ...person(p),
       assigned,
       completed,
+      awaitingApproval: c?.AwaitingApproval ?? 0,
       inProgress: c?.InProgress ?? 0,
       todo: c?.Todo ?? 0,
       carriedOver: c?.CarriedOver ?? 0,
@@ -242,6 +251,7 @@ export async function taskReport(actor: AuthUser, range: ReportRange): Promise<T
       employees: rows.length,
       assigned,
       completed,
+      awaitingApproval: sum(rows, 'awaitingApproval'),
       inProgress: sum(rows, 'inProgress'),
       todo: sum(rows, 'todo'),
       carriedOver: sum(rows, 'carriedOver'),
@@ -339,6 +349,7 @@ export function attendanceCsv(report: AttendanceReport): string {
       'Absent days',
       'Holidays',
       'Total hours',
+      'Time away (hours)',
       'Average hours',
       'Attendance %',
     ],
@@ -352,6 +363,7 @@ export function attendanceCsv(report: AttendanceReport): string {
       r.absent,
       r.holidays,
       hours(r.totalMinutes),
+      hours(r.awayMinutes),
       hours(r.avgMinutes),
       r.attendanceRate,
     ]),
@@ -364,7 +376,8 @@ export function taskCsv(report: TaskReport): string {
       'Employee',
       'Office',
       'Assigned',
-      'Completed',
+      'Completed (approved)',
+      'Awaiting approval',
       'Completed on time',
       'In progress',
       'To do',
@@ -377,6 +390,7 @@ export function taskCsv(report: TaskReport): string {
       r.office.name,
       r.assigned,
       r.completed,
+      r.awaitingApproval,
       r.completedOnTime,
       r.inProgress,
       r.todo,

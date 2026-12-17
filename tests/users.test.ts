@@ -392,6 +392,8 @@ describe('DELETE /admin/users/:id (deactivate)', () => {
 describe('POST /me/change-password', () => {
   it('checks the current password, then signs out other sessions', async () => {
     const session = await login(mark.email, PASSWORD);
+    // Signing in replaced the helper's token: use this session's.
+    mark.token = session.body.data.accessToken;
     const wrong = await request(api)
       .post('/api/v1/me/change-password')
       .set(auth(mark))

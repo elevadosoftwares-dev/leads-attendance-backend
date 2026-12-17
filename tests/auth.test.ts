@@ -50,7 +50,7 @@ describe('POST /auth/login', () => {
     const payload = jwt.decode(res.body.data.accessToken) as Record<string, unknown>;
     expect(payload.sub).toBe(String(mark.id));
     expect(payload.role).toBe('EMPLOYEE');
-    expect(Object.keys(payload).sort()).toEqual(['exp', 'iat', 'role', 'sub']);
+    expect(Object.keys(payload).sort()).toEqual(['exp', 'iat', 'role', 'sub', 'sv']);
   });
 
   it('treats the email case-insensitively', async () => {
@@ -98,6 +98,44 @@ describe('POST /auth/login', () => {
     // A different email from the same IP has its own budget.
     const other = await login('someone.else@leads-ndt.com', 'x', fresh);
     expect(other.status).toBe(401);
+  });
+});
+
+describe('one device at a time', () => {
+  it('signing in on a new device signs the old one out', async () => {
+    const oldPhone = (await login(mark.email, PASSWORD)).body.data;
+    const me = (token: string) => request(api).get('/api/v1/me').set('Authorization', `Bearer ${token}`);
+    expect((await me(oldPhone.accessToken)).status).toBe(200);
+
+    const newPhone = (await login(mark.email, PASSWORD)).body.data;
+    expect((await me(newPhone.accessToken)).status).toBe(200);
+
+    const old = await me(oldPhone.accessToken);
+    expect(old.status).toBe(401);
+    expect(old.body.error.code).toBe('SESSION_REPLACED');
+    expect(old.body.error.message).toMatch(/another device/);
+
+    // The old phone cannot get a new token, and trying does not end the new phone's session.
+    const oldRefresh = await request(api)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: oldPhone.refreshToken });
+    expect(oldRefresh.status).toBe(401);
+    const newRefresh = await request(api)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: newPhone.refreshToken });
+    expect(newRefresh.status).toBe(200);
+    expect((await me(newRefresh.body.data.accessToken)).status).toBe(200);
+  });
+
+  it("drops the old device's push registration", async () => {
+    const first = (await login(mark.email, PASSWORD)).body.data;
+    await request(api)
+      .post('/api/v1/me/device-token')
+      .set('Authorization', `Bearer ${first.accessToken}`)
+      .send({ fcmToken: 'old-phone-fcm-token', platform: 'android' });
+    expect(await scalar<number>('SELECT COUNT(*) FROM dbo.DeviceTokens')).toBe(1);
+    await login(mark.email, PASSWORD);
+    expect(await scalar<number>('SELECT COUNT(*) FROM dbo.DeviceTokens')).toBe(0);
   });
 });
 

@@ -38,8 +38,9 @@ import type { TaskSummary } from '../tasks/tasks.types';
 import { findUserById } from '../users/users.repository';
 import { correctionOf, shiftTimezone, toAttendanceDto, type AttendanceDto } from './attendance.mapper';
 import * as repo from './attendance.repository';
+import * as breaksRepo from './breaks.repository';
 import * as devices from './device.service';
-import type { ClockInInput, ClockOutInput } from './attendance.schemas';
+import type { BackInInput, ClockInInput, ClockOutInput, StepOutInput } from './attendance.schemas';
 
 export type AttendanceStatus = 'NOT_CLOCKED_IN' | 'CLOCKED_IN' | 'CLOCKED_OUT';
 
@@ -251,13 +252,86 @@ export async function clockIn(userId: number, input: ClockInInput): Promise<Atte
   return toAttendanceDto(record!);
 }
 
+/**
+ * Steps out of an open shift for a while (permission, lunch, personal, official work) without clocking out. The
+ * shift stays open; the time away is not counted as worked. Back in needs a fix inside the geofence.
+ */
+export async function stepOut(userId: number, input: StepOutInput): Promise<AttendanceDto> {
+  const attendanceId = await withTransaction(async (tx) => {
+    const open = await repo.findOpenShift(userId, tx, { lock: true });
+    if (!open) throw noOpenShift();
+    if (await breaksRepo.findOpenBreak(userId, tx, { lock: true })) {
+      throw new AppError(
+        409,
+        'ALREADY_ON_BREAK',
+        'You have already stepped out; tap Back in when you return',
+      );
+    }
+    try {
+      await breaksRepo.insertBreak(
+        {
+          attendanceId: open.AttendanceId,
+          userId,
+          reason: input.reason,
+          note: input.note,
+          startUtc: nowUtc(),
+        },
+        tx,
+      );
+    } catch (err) {
+      // A concurrent step-out won the race (one open break per person).
+      if (isUniqueViolation(err)) {
+        throw new AppError(
+          409,
+          'ALREADY_ON_BREAK',
+          'You have already stepped out; tap Back in when you return',
+        );
+      }
+      throw err;
+    }
+    return open.AttendanceId;
+  });
+  realtime.attendanceChanged(userId);
+  return toAttendanceDto((await repo.findAttendanceById(attendanceId))!);
+}
+
+/** Comes back from a break: checked like a clock-in (no mock location, good accuracy, inside a geofence). */
+export async function backIn(userId: number, input: BackInInput): Promise<AttendanceDto> {
+  const { distance } = pickClockInOffice(input, await listClockInOffices(userId));
+  const attendanceId = await withTransaction(async (tx) => {
+    const open = await breaksRepo.findOpenBreak(userId, tx, { lock: true });
+    if (!open) throw new AppError(404, 'NOT_ON_BREAK', 'You have not stepped out');
+    await breaksRepo.endBreak(
+      open.BreakId,
+      nowUtc(),
+      'BACK_IN',
+      {
+        latitude: input.latitude,
+        longitude: input.longitude,
+        accuracy: input.accuracy,
+        distanceMeters: distance,
+      },
+      tx,
+    );
+    return open.AttendanceId;
+  });
+  realtime.attendanceChanged(userId);
+  return toAttendanceDto((await repo.findAttendanceById(attendanceId))!);
+}
+
 export async function getCurrentShift(userId: number) {
   const open = await repo.findOpenShift(userId);
   if (!open) throw noOpenShift();
   const tasks = await tasksRepo.listTasksForAssigneeOnDate(userId, fromDateColumn(open.WorkDate));
   return {
     attendance: toAttendanceDto(open),
-    elapsedMinutes: elapsedMinutes(open.ClockInUtc, new Date()),
+    // Worked so far: finished breaks and a break in progress are not counted.
+    elapsedMinutes: Math.max(
+      0,
+      elapsedMinutes(open.ClockInUtc, new Date()) -
+        (open.BreakMinutes ?? 0) -
+        (open.OpenBreakStartUtc ? elapsedMinutes(open.OpenBreakStartUtc, new Date()) : 0),
+    ),
     tasks: tasks.map(toTaskSummary),
   };
 }
@@ -290,6 +364,10 @@ export async function clockOut(
       assertAccuracy(input, office);
       assertInsideGeofence(distance, office);
     }
+
+    // Clocking out while stepped out ends the break there: the time away is still not counted as worked.
+    const openBreak = await breaksRepo.findOpenBreak(userId, tx, { lock: true });
+    if (openBreak) await breaksRepo.endBreak(openBreak.BreakId, now, 'CLOCK_OUT', null, tx);
 
     const reportId = await repo.insertDailyReport(
       {
@@ -414,6 +492,7 @@ export async function getHistory(userId: number, month: string = currentMonth())
       manualReason: r.ManualReason,
       correction: correctionOf(r),
       timezone: shiftTimezone(r),
+      breakMinutes: r.BreakMinutes ?? 0,
     })),
     leaves: leaves.map((l) => ({
       id: l.id,

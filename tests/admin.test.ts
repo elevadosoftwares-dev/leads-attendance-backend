@@ -93,6 +93,8 @@ describe('GET /admin/attendance/live', () => {
       shiftOffice: { id: officeId, name: 'LEADS Office Geofence' },
       leaveHalfDay: null,
       holiday: null,
+      onBreak: null,
+      breakMinutes: 0,
     });
     // A late employee who has clocked out shows as clocked out, with both times.
     const davidRow = res.body.data.find((r: { user: { id: number } }) => r.user.id === david.id);
@@ -136,6 +138,7 @@ describe('GET /admin/overview', () => {
     expect(res.body.data).toEqual({
       totalEmployees: 5,
       inOffice: 2,
+      onBreak: 0,
       inOfficePct: 40,
       clockedOut: 1,
       late: { count: 2, names: ['David Ng', 'Sarah Lee'] },
@@ -220,6 +223,8 @@ describe('POST /admin/attendance/manual', () => {
       manualReason: 'Phone battery died',
       correction: null,
       timezone: 'Asia/Singapore',
+      breakMinutes: 0,
+      onBreak: null,
     });
     expect(await scalar<number>('SELECT CreatedBy FROM dbo.Attendance')).toBe(admin.id);
     expect(await scalar<string>('SELECT ManualReason FROM dbo.Attendance')).toBe('Phone battery died');
@@ -393,6 +398,8 @@ describe('Socket.IO /admin namespace', () => {
         shiftOffice: { id: officeId, name: 'LEADS Office Geofence' },
         leaveHalfDay: null,
         holiday: null,
+        onBreak: null,
+        breakMinutes: 0,
       });
       await overview;
       const scoped = await request(app).get('/api/v1/admin/overview').set(auth(admin));
@@ -410,6 +417,8 @@ describe('Socket.IO /admin namespace', () => {
         status: 'TODO',
         dueUtc: created.body.data.dueUtc,
         attachmentCount: 0,
+        reviewStatus: null,
+        reviewNote: null,
         assignee: { id: john.id, name: 'John Lim', initials: 'JL' },
         assignees: [
           {
@@ -420,10 +429,15 @@ describe('Socket.IO /admin namespace', () => {
             status: 'TODO',
             dueUtc: created.body.data.dueUtc,
             completedUtc: null,
+            reviewStatus: null,
+            reviewNote: null,
+            reviewedBy: null,
+            reviewedUtc: null,
           },
         ],
         team: null,
         progress: { completed: 0, total: 1 },
+        awaitingApproval: 0,
       });
 
       const manualEvent = new Promise((resolve) => socket.once('attendance:updated', resolve));

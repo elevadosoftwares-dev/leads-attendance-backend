@@ -83,8 +83,17 @@ describe('tasks for admins', () => {
     expect(upload.status).toBe(201);
     const done = await patch(hqAdmin, `/tasks/${id}/status`, { status: 'COMPLETED' });
     expect(done.body.data.status).toBe('COMPLETED');
+    expect(done.body.data.reviewStatus).toBe('PENDING');
 
-    // The super admin sees the roll-up.
+    // The super admin approves it (other admins cannot), then sees the roll-up.
+    expect(
+      (await post(otherAdmin, `/admin/tasks/${id}/review`, { decision: 'APPROVE', userId: hqAdmin.id }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await post(superAdmin, `/admin/tasks/${id}/review`, { decision: 'APPROVE', userId: hqAdmin.id }))
+        .status,
+    ).toBe(200);
     const list = await get(superAdmin, '/admin/tasks');
     expect(list.body.data.items).toEqual([expect.objectContaining({ id, status: 'COMPLETED' })]);
   });
@@ -111,7 +120,11 @@ describe('tasks for admins', () => {
     for (const admin of [otherAdmin, hqAdmin]) {
       const list = await get(admin, '/admin/tasks');
       expect(list.body.data.items.map((t: { id: number }) => t.id)).toEqual([employeeTask]);
-      expect((await get(admin, '/admin/tasks/stats')).body.data).toEqual({ pending: 1, completed: 0 });
+      expect((await get(admin, '/admin/tasks/stats')).body.data).toEqual({
+        pending: 1,
+        completed: 0,
+        awaitingApproval: 0,
+      });
       expect((await patch(admin, `/admin/tasks/${id}`, { title: 'Changed' })).status).toBe(403);
       expect((await del(admin, `/admin/tasks/${id}`)).status).toBe(403);
     }

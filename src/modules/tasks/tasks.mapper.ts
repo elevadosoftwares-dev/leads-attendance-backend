@@ -19,6 +19,8 @@ export function toTaskSummary(row: TaskRow): TaskSummary {
     status: row.Status,
     dueUtc: isoUtc(row.DueUtc),
     attachmentCount: row.AttachmentCount,
+    reviewStatus: row.ReviewStatus ?? null,
+    reviewNote: row.ReviewNote ?? null,
   };
 }
 
@@ -31,8 +33,19 @@ export function toAssigneeDto(row: AssigneeRow): TaskAssigneeDto {
     status: row.Status,
     dueUtc: isoUtc(row.DueUtc),
     completedUtc: isoUtc(row.CompletedUtc),
+    reviewStatus: row.ReviewStatus ?? null,
+    reviewNote: row.ReviewNote ?? null,
+    reviewedBy:
+      row.ReviewedBy !== null && row.ReviewedBy !== undefined
+        ? { id: row.ReviewedBy, name: row.ReviewedByName ?? '' }
+        : null,
+    reviewedUtc: isoUtc(row.ReviewedUtc ?? null),
   };
 }
+
+/** Finished and approved (or finished before approvals existed). */
+export const isApproved = (a: { status: string; reviewStatus: string | null }) =>
+  a.status === 'COMPLETED' && a.reviewStatus !== 'PENDING';
 
 export function toTaskSummaryWithAssignee(row: TaskRow, assignees: AssigneeRow[]): TaskSummaryWithAssignee {
   const list = assignees.map(toAssigneeDto);
@@ -42,7 +55,8 @@ export function toTaskSummaryWithAssignee(row: TaskRow, assignees: AssigneeRow[]
     assignee: first ? person(first.id, first.name) : person(0, 'Unassigned'),
     assignees: list,
     team: row.TeamId !== null && row.TeamName !== null ? { id: row.TeamId, name: row.TeamName } : null,
-    progress: { completed: list.filter((a) => a.status === 'COMPLETED').length, total: list.length },
+    progress: { completed: list.filter(isApproved).length, total: list.length },
+    awaitingApproval: list.filter((a) => a.reviewStatus === 'PENDING').length,
   };
 }
 

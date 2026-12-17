@@ -53,6 +53,17 @@ export async function revokeRefreshTokenByHash(userId: number, tokenHash: string
     );
 }
 
+/**
+ * Drops every refresh token of the user (a new sign-in replaces the old ones). Deleted rather than revoked, so the
+ * old device presenting one is simply signed out, not treated as a stolen token.
+ */
+export async function deleteAllRefreshTokens(userId: number, db?: Queryable): Promise<void> {
+  const request = await createRequest(db);
+  await request
+    .input('userId', sql.Int, userId)
+    .query('DELETE FROM dbo.RefreshTokens WHERE UserId = @userId');
+}
+
 export async function revokeAllRefreshTokens(userId: number, db?: Queryable): Promise<void> {
   const request = await createRequest(db);
   await request

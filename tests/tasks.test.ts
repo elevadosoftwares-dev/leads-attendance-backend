@@ -80,6 +80,8 @@ describe('GET /tasks/:id', () => {
       status: 'TODO',
       dueUtc: combineWorkDateAndTime(today, '11:00').toISOString().replace('.000Z', 'Z'),
       attachmentCount: 0,
+      reviewStatus: null,
+      reviewNote: null,
       description: 'Test task',
       assignee: { id: mark.id, name: 'Mark Tan', initials: 'MT' },
       assignees: [
@@ -91,10 +93,15 @@ describe('GET /tasks/:id', () => {
           status: 'TODO',
           dueUtc: combineWorkDateAndTime(today, '11:00').toISOString().replace('.000Z', 'Z'),
           completedUtc: null,
+          reviewStatus: null,
+          reviewNote: null,
+          reviewedBy: null,
+          reviewedUtc: null,
         },
       ],
       team: null,
       progress: { completed: 0, total: 1 },
+      awaitingApproval: 0,
       createdBy: { id: admin.id, name: 'Admin' },
       completedUtc: null,
       attachments: [],
@@ -346,10 +353,13 @@ describe('admin tasks', () => {
       status: expect.any(String),
       dueUtc: expect.any(String),
       attachmentCount: 0,
+      reviewStatus: null,
+      reviewNote: null,
       assignee: { id: expect.any(Number), name: expect.any(String), initials: expect.any(String) },
       assignees: [expect.objectContaining({ id: expect.any(Number), status: expect.any(String) })],
       team: null,
       progress: { completed: expect.any(Number), total: 1 },
+      awaitingApproval: 0,
     });
 
     const johns = await request(app).get(`/api/v1/admin/tasks?assigneeId=${john.id}`).set(auth(admin));
@@ -358,7 +368,7 @@ describe('admin tasks', () => {
     expect(completed.body.data.total).toBe(1);
 
     const stats = await request(app).get('/api/v1/admin/tasks/stats').set(auth(admin));
-    expect(stats.body.data).toEqual({ pending: 5, completed: 1 });
+    expect(stats.body.data).toEqual({ pending: 5, completed: 1, awaitingApproval: 0 });
   });
 
   it('patches individual fields, keeping the other half of the due date/time', async () => {

@@ -3,6 +3,8 @@ import { logger } from '../utils/logger';
 import { companyTimezone, onCompanyTimezoneChange } from '../utils/time';
 import { runAutoClockOut } from './autoClockOut.job';
 import { runPurgeNotifications } from './purgeNotifications.job';
+import { runReminders } from './reminders.job';
+import { runRollOverTasks } from './rollOverTasks.job';
 import { runShiftReminder } from './shiftReminder.job';
 
 /**
@@ -34,6 +36,24 @@ export function startJobs(): () => void {
           name: 'auto-clock-out',
         },
       ),
+      // Just after midnight: unfinished tasks from earlier days move to each person's next working day.
+      cron.schedule(
+        '5 0 * * *',
+        guard('roll-over-tasks', () => runRollOverTasks()),
+        {
+          ...options,
+          name: 'roll-over-tasks',
+        },
+      ),
+      // Task due-soon / overdue reminders and clock-out reminders.
+      cron.schedule(
+        '*/5 * * * *',
+        guard('reminders', () => runReminders()),
+        {
+          ...options,
+          name: 'reminders',
+        },
+      ),
       cron.schedule(
         '30 3 * * *',
         guard('purge-notifications', () => runPurgeNotifications()),
@@ -45,7 +65,7 @@ export function startJobs(): () => void {
     ];
     logger.info(
       { timezone },
-      'Scheduled jobs: shift reminder (08:45 working days), auto clock-out (23:59 daily), notification purge (03:30 daily)',
+      'Scheduled jobs: shift reminder (08:45 working days), auto clock-out (23:59 daily), task roll-over (00:05 daily), reminders (every 5 min), notification purge (03:30 daily)',
     );
     return tasks;
   };
@@ -55,6 +75,8 @@ export function startJobs(): () => void {
   };
 
   let tasks = schedule(companyTimezone());
+  // Catch up on a roll-over missed while the server was down.
+  void guard('roll-over-tasks (start-up)', () => runRollOverTasks())();
   const unsubscribe = onCompanyTimezoneChange((timezone) => {
     stop(tasks);
     tasks = schedule(timezone);

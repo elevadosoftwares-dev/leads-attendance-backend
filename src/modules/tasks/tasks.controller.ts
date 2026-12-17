@@ -71,3 +71,7 @@ export async function adminDelete(req: Request, res: Response) {
   await tasksService.deleteTask(currentUser(req), parsedParams<IdParams>(req).id);
   ok(res, {});
 }
+
+export async function adminReview(req: Request, res: Response) {
+  ok(res, await tasksService.reviewTask(currentUser(req), parsedParams<{ id: number }>(req).id, req.body));
+}

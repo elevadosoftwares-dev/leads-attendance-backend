@@ -17,6 +17,13 @@ export interface TaskSummary {
   status: TaskStatus;
   dueUtc: string;
   attachmentCount: number;
+  /**
+   * The assignee's own part only (null on admin roll-ups): PENDING after they mark it done, until their admin
+   * approves it (APPROVED). Null otherwise, including parts finished before approvals existed.
+   */
+  reviewStatus: 'PENDING' | 'APPROVED' | null;
+  /** Why the admin sent the part back, until it is marked done again. */
+  reviewNote: string | null;
 }
 
 export interface AttachmentDto {
@@ -41,6 +48,13 @@ export interface TaskAssigneeDto extends PersonRef {
   status: TaskStatus;
   dueUtc: string;
   completedUtc: string | null;
+  /** PENDING: marked done, waiting for an admin to approve; APPROVED; null otherwise. */
+  reviewStatus: 'PENDING' | 'APPROVED' | null;
+  /** The note of the last send-back, until the part is marked done again. */
+  reviewNote: string | null;
+  /** Who last approved or sent back the part, and when. */
+  reviewedBy: { id: number; name: string } | null;
+  reviewedUtc: string | null;
 }
 
 export interface TaskSummaryWithAssignee extends TaskSummary {
@@ -49,7 +63,10 @@ export interface TaskSummaryWithAssignee extends TaskSummary {
   assignees: TaskAssigneeDto[];
   /** The team the task was assigned through, if any. */
   team: { id: number; name: string } | null;
+  /** `completed` counts approved parts only. */
   progress: { completed: number; total: number };
+  /** Parts marked done and waiting for an admin's approval. */
+  awaitingApproval: number;
 }
 
 export interface TaskDetail extends TaskSummaryWithAssignee {

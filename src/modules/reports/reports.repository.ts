@@ -26,8 +26,10 @@ export interface ReportAttendanceRow {
   WorkDate: Date;
   IsLate: boolean;
   Method: 'GEOFENCE' | 'MANUAL';
-  /** Null while the shift is open. */
+  /** Null while the shift is open. Time away (breaks) is not counted. */
   Minutes: number | null;
+  /** Minutes away on finished breaks. */
+  BreakMinutes: number;
 }
 
 export async function listAttendanceInRange(
@@ -41,8 +43,8 @@ export async function listAttendanceInRange(
     .input('from', sql.Date, dateParam(from))
     .input('to', sql.Date, dateParam(to))
     .query<ReportAttendanceRow>(
-      `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method,
-              CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS Minutes
+      `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.BreakMinutes,
+              CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END AS Minutes
          FROM dbo.Attendance a JOIN dbo.Users u ON u.UserId = a.UserId
         WHERE a.WorkDate BETWEEN @from AND @to AND u.IsActive = 1 AND u.Role = N'EMPLOYEE' AND ${offices}`,
     );
@@ -86,7 +88,10 @@ export async function listLeavesInRange(
 export interface ReportTaskRow {
   UserId: number;
   Assigned: number;
+  /** Marked done and approved (or finished before approvals existed). */
   Completed: number;
+  /** Marked done, waiting for an admin's approval. */
+  AwaitingApproval: number;
   InProgress: number;
   Todo: number;
   CarriedOver: number;
@@ -108,13 +113,16 @@ export async function taskCountsInRange(
     .query<ReportTaskRow>(
       `SELECT ta.UserId,
               COUNT(*) AS Assigned,
-              SUM(CASE WHEN ta.Status = N'COMPLETED' THEN 1 ELSE 0 END) AS Completed,
+              SUM(CASE WHEN ta.Status = N'COMPLETED' AND ISNULL(ta.ReviewStatus, N'APPROVED') = N'APPROVED'
+                       THEN 1 ELSE 0 END) AS Completed,
+              SUM(CASE WHEN ta.Status = N'COMPLETED' AND ta.ReviewStatus = N'PENDING' THEN 1 ELSE 0 END)
+                AS AwaitingApproval,
               SUM(CASE WHEN ta.Status = N'IN_PROGRESS' THEN 1 ELSE 0 END) AS InProgress,
               SUM(CASE WHEN ta.Status = N'TODO' THEN 1 ELSE 0 END) AS Todo,
               SUM(CASE WHEN ta.Status = N'CARRIED_OVER' THEN 1 ELSE 0 END) AS CarriedOver,
               SUM(CASE WHEN ta.Status <> N'COMPLETED' AND ta.DueUtc < SYSUTCDATETIME() THEN 1 ELSE 0 END) AS Overdue,
-              SUM(CASE WHEN ta.Status = N'COMPLETED' AND ta.CompletedUtc <= ta.DueUtc THEN 1 ELSE 0 END)
-                AS CompletedOnTime
+              SUM(CASE WHEN ta.Status = N'COMPLETED' AND ISNULL(ta.ReviewStatus, N'APPROVED') = N'APPROVED'
+                        AND ta.CompletedUtc <= ta.DueUtc THEN 1 ELSE 0 END) AS CompletedOnTime
          FROM dbo.TaskAssignees ta JOIN dbo.Users u ON u.UserId = ta.UserId
         WHERE ta.DueWorkDate BETWEEN @from AND @to AND u.IsActive = 1 AND u.Role = N'EMPLOYEE' AND ${offices}
         GROUP BY ta.UserId`,
@@ -147,9 +155,9 @@ export async function listAttendanceDetailInRange(
     .input('to', sql.Date, dateParam(to))
     .query<ReportAttendanceDetailRow>(
       `SELECT a.UserId, a.WorkDate, a.IsLate, a.Method, a.ClockInUtc, a.ClockOutUtc, a.ManualReason, a.EditReason,
-              a.Timezone,
+              a.Timezone, a.BreakMinutes,
               s.Name AS SiteName,
-              CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END AS Minutes
+              CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END AS Minutes
          FROM dbo.Attendance a
          JOIN dbo.Users u ON u.UserId = a.UserId
          LEFT JOIN dbo.Offices s ON s.OfficeId = a.OfficeId
@@ -167,6 +175,7 @@ export interface ReportAssignmentRow {
   DueUtc: Date;
   DueWorkDate: Date;
   CompletedUtc: Date | null;
+  ReviewStatus: 'PENDING' | 'APPROVED' | null;
 }
 
 /** Each employee's own part of every task due in [from, to], for the day-by-day task report. */
@@ -181,7 +190,8 @@ export async function listAssignmentsInRange(
     .input('from', sql.Date, dateParam(from))
     .input('to', sql.Date, dateParam(to))
     .query<ReportAssignmentRow>(
-      `SELECT ta.UserId, ta.TaskId, t.Title, t.Priority, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+      `SELECT ta.UserId, ta.TaskId, t.Title, t.Priority, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc,
+              ta.ReviewStatus
          FROM dbo.TaskAssignees ta
          JOIN dbo.Tasks t ON t.TaskId = ta.TaskId
          JOIN dbo.Users u ON u.UserId = ta.UserId

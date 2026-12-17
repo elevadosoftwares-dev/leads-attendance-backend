@@ -104,6 +104,10 @@ paths:
         Rate limited to 5 attempts per 15 minutes per IP + email (`429 RATE_LIMITED`).
         Unknown email and wrong password return the same `INVALID_CREDENTIALS`. Only when the password is right
         does the account state show: `403 ACCOUNT_PENDING` (awaiting approval) or `403 ACCOUNT_INACTIVE` (removed).
+
+        One device at a time: signing in ends every other session of the account. Its access tokens get
+        `401 SESSION_REPLACED` on their next call, its refresh tokens stop working, its push token is dropped and
+        its live socket is closed.
       security: []
       requestBody:
         required: true
@@ -537,7 +541,9 @@ paths:
                         required: [attendance, elapsedMinutes, tasks]
                         properties:
                           attendance: { $ref: '#/components/schemas/Attendance' }
-                          elapsedMinutes: { type: integer }
+                          elapsedMinutes:
+                            type: integer
+                            description: Worked so far, without finished breaks or the break in progress.
                           tasks:
                             type: array
                             description: Tasks due on the shift's work date.
@@ -596,6 +602,83 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NoOpenShift' }
+        '422': { $ref: '#/components/responses/LocationRejected' }
+
+  /attendance/step-out:
+    post:
+      tags: [Attendance]
+      operationId: stepOut
+      summary: Step out for a while without clocking out (EMPLOYEE)
+      description: |
+        For a short absence during the shift (permission, lunch, a personal errand or official work outside the
+        office). The shift stays open; time away is not counted as worked time. Only one break can be open at a
+        time (`409 ALREADY_ON_BREAK`). Clocking out, and the 23:59 auto clock-out, end an open break.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { $ref: '#/components/schemas/BreakReason' }
+                note: { type: [string, 'null'], maxLength: 500, example: 'Bank visit' }
+      responses:
+        '201':
+          description: Stepped out
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Attendance' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NoOpenShift' }
+        '409':
+          description: '`ALREADY_ON_BREAK`: already stepped out'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
+  /attendance/back-in:
+    post:
+      tags: [Attendance]
+      operationId: backIn
+      summary: Come back from a break (EMPLOYEE)
+      description: |
+        Checked like a clock-in: `MOCK_LOCATION`, `LOW_ACCURACY` and `OUTSIDE_GEOFENCE` (inside any office the
+        person may clock in at). The break's minutes are added to the shift's `breakMinutes`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/LocationFix'
+                - type: object
+                  properties:
+                    device: { $ref: '#/components/schemas/ClientDevice' }
+      responses:
+        '200':
+          description: Back in
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/SuccessEnvelope'
+                  - properties:
+                      data: { $ref: '#/components/schemas/Attendance' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`NO_OPEN_SHIFT` (not clocked in) or `NOT_ON_BREAK` (not stepped out)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
         '422': { $ref: '#/components/responses/LocationRejected' }
 
   /attendance/history:
@@ -685,6 +768,9 @@ paths:
         Allowed moves: TODO → IN_PROGRESS, CARRIED_OVER → IN_PROGRESS, IN_PROGRESS → COMPLETED, and
         COMPLETED → IN_PROGRESS (undo "Completed", e.g. to fix the proof). Anything else is `400 VALIDATION_ERROR`.
         Completing sets `completedUtc`; reopening clears it.
+        A completed part waits for approval (`reviewStatus: PENDING`): the person's office admins (the super
+        admins, for an admin's part) get a `TASK_REVIEW` push and approve it, send it back or reassign it
+        (`POST /admin/tasks/{id}/review`). Approved work can't be reopened (`409 ALREADY_APPROVED`).
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -864,6 +950,10 @@ paths:
           in: query
           description: Narrow to one office you manage (403 for any other).
           schema: { type: integer }
+        - name: review
+          in: query
+          description: PENDING lists tasks with at least one part waiting for your approval.
+          schema: { type: string, enum: [PENDING] }
         - name: date
           in: query
           description: Due work date.
@@ -890,6 +980,45 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /admin/tasks/{id}/review:
+    post:
+      tags: [Admin]
+      operationId: adminReviewTask
+      summary: Approve, send back or reassign one person's part of a task
+      description: |
+        Only for a task you manage (403 otherwise). `APPROVE` and `SEND_BACK` need the part to be waiting for
+        approval (`409 NOT_AWAITING_APPROVAL`). `SEND_BACK` returns the part to IN_PROGRESS with `note` (what to
+        fix). `REASSIGN` (any time before approval) moves the part to `toUserId`, who starts at TODO (due today
+        if it was overdue); the previous person gets a `TASK_REASSIGNED` push and the new one "New task assigned".
+        The person is told the outcome by push.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, userId]
+              properties:
+                decision: { type: string, enum: [APPROVE, SEND_BACK, REASSIGN] }
+                userId: { type: integer, description: Whose part. }
+                note:
+                  type: [string, 'null']
+                  maxLength: 500
+                  description: Required for SEND_BACK; optional for REASSIGN.
+                toUserId: { type: integer, description: REASSIGN only; someone not already on the task. }
+      responses:
+        '200': { $ref: '#/components/responses/Task' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`NOT_AWAITING_APPROVAL`: the part is not waiting for approval'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+
   /admin/tasks/stats:
     get:
       tags: [Admin]
@@ -911,10 +1040,13 @@ paths:
                   - properties:
                       data:
                         type: object
-                        required: [pending, completed]
+                        required: [pending, completed, awaitingApproval]
                         properties:
                           pending: { type: integer }
                           completed: { type: integer }
+                          awaitingApproval:
+                            type: integer
+                            description: Tasks with at least one finished part waiting for approval.
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -2869,6 +3001,15 @@ components:
                 description: This person's due time (moves when carried over).,
               }
             completedUtc: { type: [string, 'null'], format: date-time }
+            reviewStatus: { type: [string, 'null'], enum: [PENDING, APPROVED, null] }
+            reviewNote: { type: [string, 'null'], description: The last send-back note. }
+            reviewedBy:
+              oneOf:
+                - type: object
+                  required: [id, name]
+                  properties: { id: { type: integer }, name: { type: string } }
+                - type: 'null'
+            reviewedUtc: { type: [string, 'null'], format: date-time }
 
     AttendanceHistory:
       type: object
@@ -3137,7 +3278,8 @@ components:
         clockInUtc: { type: string, format: date-time }
         clockOutUtc: { type: [string, 'null'], format: date-time }
         durationMinutes:
-          { type: [integer, 'null'], description: 'DATEDIFF(MINUTE, in, out); null while open.' }
+          type: [integer, 'null']
+          description: 'Worked minutes: DATEDIFF(MINUTE, in, out) less breakMinutes; null while open.'
         method: { $ref: '#/components/schemas/AttendanceMethod' }
         isLate: { type: boolean }
         clockInDistanceMeters:
@@ -3158,6 +3300,23 @@ components:
           description: |
             Company timezone (IANA) the shift was recorded under. Show its local times in this zone: a later change
             of the company timezone doesn't move them.
+        breakMinutes:
+          type: integer
+          description: Minutes away on finished breaks (step out / back in); not counted in durationMinutes.
+        onBreak:
+          description: The break in progress, or null.
+          oneOf:
+            - type: object
+              required: [reason, note, startUtc]
+              properties:
+                reason: { $ref: '#/components/schemas/BreakReason' }
+                note: { type: [string, 'null'] }
+                startUtc: { type: string, format: date-time }
+            - type: 'null'
+
+    BreakReason:
+      type: string
+      enum: [PERMISSION, LUNCH, PERSONAL, OFFICIAL]
 
     HistoryDay:
       type: object
@@ -3176,6 +3335,7 @@ components:
         tasksCompleted: { type: integer }
         tasksTotal: { type: integer }
         office: { oneOf: [{ $ref: '#/components/schemas/OfficeRef' }, { type: 'null' }] }
+        breakMinutes: { type: integer, description: Minutes away on breaks. }
         id: { type: integer, description: The attendance record (for an admin to correct or delete it). }
         manualReason: { type: [string, 'null'] }
         correction: { oneOf: [{ $ref: '#/components/schemas/AttendanceCorrection' }, { type: 'null' }] }
@@ -3190,6 +3350,11 @@ components:
         status: { $ref: '#/components/schemas/TaskStatus' }
         dueUtc: { type: string, format: date-time }
         attachmentCount: { type: integer }
+        reviewStatus:
+          type: [string, 'null']
+          enum: [PENDING, APPROVED, null]
+          description: Your part (assignee views) - PENDING once marked done, APPROVED after an admin approves it.
+        reviewNote: { type: [string, 'null'], description: What to fix, from the last send-back (your part). }
 
     TaskSummaryWithAssignee:
       allOf:
@@ -3210,6 +3375,9 @@ components:
               properties:
                 completed: { type: integer }
                 total: { type: integer }
+            awaitingApproval:
+              type: integer
+              description: Parts marked done and waiting for approval. progress.completed counts approved parts only.
 
     TeamRef:
       type: object
@@ -3287,6 +3455,7 @@ components:
       properties:
         totalEmployees: { type: integer, description: Active EMPLOYEE users. }
         inOffice: { type: integer, description: Employees clocked in now (open shifts). }
+        onBreak: { type: integer, description: Of those in the office, how many have stepped out right now. }
         inOfficePct: { type: integer, description: inOffice ÷ totalEmployees × 100. }
         clockedOut: { type: integer, description: Employees who clocked in and out today. }
         late:
@@ -3325,6 +3494,16 @@ components:
         isLate: { type: boolean, description: Today's clock-in was late (kept after clock-out). }
         leaveHalfDay:
           { type: [string, 'null'], enum: [AM, PM, null], description: Set when on a half-day leave. }
+        onBreak:
+          description: Stepped out right now (the shift stays open), or null.
+          oneOf:
+            - type: object
+              required: [reason, startUtc]
+              properties:
+                reason: { $ref: '#/components/schemas/BreakReason' }
+                startUtc: { type: string, format: date-time }
+            - type: 'null'
+        breakMinutes: { type: integer, description: Minutes away on finished breaks today. }
         holiday: { type: [string, 'null'], description: The holiday for their office on the date. }
 
     DailyReport:
@@ -3481,7 +3660,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Attendance'
         - type: object
-          required: [user, devices]
+          required: [user, devices, breaks]
           properties:
             user: { $ref: '#/components/schemas/UserRef' }
             devices:
@@ -3502,6 +3681,19 @@ components:
                               description: How the phone compared with the person's registered phone at clock-in.
                     - type: 'null'
                 clockOut: { oneOf: [{ $ref: '#/components/schemas/DeviceRef' }, { type: 'null' }] }
+            breaks:
+              type: array
+              description: Times the person stepped out during the shift, oldest first.
+              items:
+                type: object
+                required: [id, reason, note, startUtc, endUtc, endedBy]
+                properties:
+                  id: { type: integer }
+                  reason: { $ref: '#/components/schemas/BreakReason' }
+                  note: { type: [string, 'null'] }
+                  startUtc: { type: string, format: date-time }
+                  endUtc: { type: [string, 'null'], format: date-time }
+                  endedBy: { type: [string, 'null'], enum: [BACK_IN, CLOCK_OUT, AUTO, ADMIN, null] }
 
     UpdateLeaveRequest:
       type: object
@@ -3523,7 +3715,7 @@ components:
         body: { type: string }
         type:
           type: [string, 'null']
-          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SUSPICIOUS_CLOCK_IN, ...).
+          description: The push's data.type (TASK, LEAVE, LEAVE_REQUEST, ANNOUNCEMENT, SIGNUP, ATTENDANCE, SUSPICIOUS_CLOCK_IN, TASK_REVIEW, TASK_REASSIGNED, TASKS_CARRIED_OVER, TASK_DUE_SOON, TASK_OVERDUE, ...).
           example: TASK
         data:
           type: object
@@ -3575,7 +3767,8 @@ components:
           type: number
           description: Working days up to today with neither attendance nor leave (0.5 for the other half of a half day).
         holidays: { type: integer, description: Holidays for the person's office on weekdays up to today. }
-        totalMinutes: { type: integer }
+        totalMinutes: { type: integer, description: Worked minutes; time away (breaks) is not counted. }
+        awayMinutes: { type: integer, description: Minutes away on breaks (step out / back in). }
         avgMinutes: { type: integer, description: Average over closed shifts. }
         attendanceRate: { type: integer, description: 'Worked working days / (worked + absent), %.' }
 
@@ -3618,7 +3811,8 @@ components:
         user: { $ref: '#/components/schemas/UserRef' }
         office: { $ref: '#/components/schemas/OfficeRef' }
         assigned: { type: integer }
-        completed: { type: integer }
+        completed: { type: integer, description: Done and approved. }
+        awaitingApproval: { type: integer, description: Done, waiting for approval. }
         inProgress: { type: integer }
         todo: { type: integer }
         carriedOver: { type: integer }
@@ -3688,7 +3882,8 @@ components:
         status: { $ref: '#/components/schemas/DayStatus' }
         clockIn: { type: [string, 'null'], example: '08:57', description: Local time (company timezone). }
         clockOut: { type: [string, 'null'], example: '18:03', description: Null while still clocked in. }
-        minutes: { type: [integer, 'null'] }
+        minutes: { type: [integer, 'null'], description: Worked minutes (time away not counted). }
+        awayMinutes: { type: [integer, 'null'], description: Minutes away on breaks; null when not worked. }
         method: { type: [string, 'null'], enum: [GEOFENCE, MANUAL, null] }
         site: { type: [string, 'null'], description: The office clocked in at. }
         note: { type: [string, 'null'], description: The admin's reason for a manual or corrected record. }
@@ -3780,6 +3975,10 @@ components:
         due: { type: string, example: '17:00', description: Local time it is due. }
         completedAt: { type: [string, 'null'], format: date-time }
         onTime: { type: [boolean, 'null'], description: Null until completed. }
+        review:
+          type: [string, 'null']
+          enum: [PENDING, APPROVED, null]
+          description: For a completed part, PENDING while it waits for approval.
         overdue: { type: boolean }
 
     DailyTaskReport:
@@ -3971,7 +4170,7 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }
     Unauthorized:
-      description: '`UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so)'
+      description: '`UNAUTHORIZED` (missing/invalid token), `TOKEN_EXPIRED`, or `ACCOUNT_INACTIVE` (the account was removed by an admin after the token was issued; end the session and say so), or `SESSION_REPLACED` (the account signed in on another device; end the session and say so)'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorEnvelope' }

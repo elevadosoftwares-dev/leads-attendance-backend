@@ -4,6 +4,10 @@ import { verifyAccessToken } from '../modules/auth/token.service';
 import type { AuthUser, Role } from '../modules/auth/auth.types';
 import { findAuthState } from '../modules/users/users.repository';
 
+/** A token from an earlier sign-in: the account has since signed in on another device. */
+export const sessionReplaced = () =>
+  new AppError(401, 'SESSION_REPLACED', 'You signed in on another device, so you were signed out here');
+
 /** A removed (INACTIVE) account presenting a token that was issued before the removal. */
 export const accountRemoved = () =>
   new AppError(401, 'ACCOUNT_INACTIVE', 'Your account has been deactivated');
@@ -18,6 +22,8 @@ export async function resolveAccessToken(token: string): Promise<AuthUser> {
   if (!state) throw AppError.unauthorized('Account no longer exists');
   // 401 (not 403) so clients end the session; the code lets them say why.
   if (!state.IsActive) throw accountRemoved();
+  // One device at a time: a newer sign-in (anywhere) ends this one.
+  if (claims.sessionVersion !== state.SessionVersion) throw sessionReplaced();
   return { id: claims.id, role: state.Role };
 }
 

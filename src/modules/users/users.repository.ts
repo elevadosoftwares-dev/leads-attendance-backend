@@ -46,6 +46,25 @@ export async function findUserById(userId: number, db?: Queryable): Promise<User
   return result.recordset[0] ?? null;
 }
 
+/** Starts a new sign-in session: returns the new session version (older access tokens stop working). */
+export async function bumpSessionVersion(userId: number, db?: Queryable): Promise<number> {
+  const request = await createRequest(db);
+  const result = await request.input('userId', sql.Int, userId).query<{ SessionVersion: number }>(
+    `UPDATE dbo.Users SET SessionVersion = SessionVersion + 1
+       OUTPUT INSERTED.SessionVersion
+      WHERE UserId = @userId`,
+  );
+  return result.recordset[0]?.SessionVersion ?? 0;
+}
+
+export async function getSessionVersion(userId: number, db?: Queryable): Promise<number> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('userId', sql.Int, userId)
+    .query<{ SessionVersion: number }>('SELECT SessionVersion FROM dbo.Users WHERE UserId = @userId');
+  return result.recordset[0]?.SessionVersion ?? 0;
+}
+
 export async function updatePasswordHash(
   userId: number,
   passwordHash: string,
@@ -201,10 +220,14 @@ export async function deletePendingUser(userId: number, db?: Queryable): Promise
 }
 
 /** Cheap per-request check: the current role and whether the account may still be used. */
-export async function findAuthState(userId: number): Promise<{ Role: Role; IsActive: boolean } | null> {
+export async function findAuthState(
+  userId: number,
+): Promise<{ Role: Role; IsActive: boolean; SessionVersion: number } | null> {
   const request = await createRequest();
   const result = await request
     .input('userId', sql.Int, userId)
-    .query<{ Role: Role; IsActive: boolean }>('SELECT Role, IsActive FROM dbo.Users WHERE UserId = @userId');
+    .query<{ Role: Role; IsActive: boolean; SessionVersion: number }>(
+      'SELECT Role, IsActive, SessionVersion FROM dbo.Users WHERE UserId = @userId',
+    );
   return result.recordset[0] ?? null;
 }

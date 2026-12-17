@@ -22,6 +22,16 @@ export interface AttendanceDto {
    * change of the company timezone doesn't shift them.
    */
   timezone: string;
+  /** Minutes of finished breaks, already taken off `durationMinutes`. */
+  breakMinutes: number;
+  /** The break in progress when the person has stepped out of an open shift. */
+  onBreak: OpenBreakDto | null;
+}
+
+export interface OpenBreakDto {
+  reason: string;
+  note: string | null;
+  startUtc: string;
 }
 
 export interface AttendanceCorrectionDto {
@@ -54,6 +64,11 @@ export function toAttendanceDto(row: AttendanceRow): AttendanceDto {
     manualReason: row.ManualReason,
     correction: correctionOf(row),
     timezone: shiftTimezone(row),
+    breakMinutes: row.BreakMinutes ?? 0,
+    onBreak:
+      row.OpenBreakReason && row.OpenBreakStartUtc
+        ? { reason: row.OpenBreakReason, note: row.OpenBreakNote, startUtc: isoUtc(row.OpenBreakStartUtc) }
+        : null,
   };
 }
 

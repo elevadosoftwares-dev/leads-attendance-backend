@@ -16,6 +16,7 @@ import type { AuthUser } from '../auth/auth.types';
 import { shiftTimezone, toAttendanceDto, type AttendanceDto } from '../attendance/attendance.mapper';
 import * as attendanceRepo from '../attendance/attendance.repository';
 import type { AttendanceRow, DeviceCheck } from '../attendance/attendance.repository';
+import { listBreaks } from '../attendance/breaks.repository';
 import { getHistory } from '../attendance/attendance.service';
 import { ALL_OFFICES, assertUserInScope, officeFilter, scopeOf } from '../offices/office-scope';
 import { findOffice, findOfficeForUser } from '../offices/offices.repository';
@@ -46,11 +47,18 @@ export interface LiveAttendanceRow {
   leaveHalfDay: 'AM' | 'PM' | null;
   /** The holiday for their office, if the date is one. */
   holiday: string | null;
+  /** Set while the person has stepped out of their open shift (status stays IN_OFFICE / LATE). */
+  onBreak: { reason: string; startUtc: string } | null;
+  /** Minutes of finished breaks in the shift. */
+  breakMinutes: number;
 }
 
 export interface Overview {
   totalEmployees: number;
+  /** Open shifts, including people who have stepped out for a while (see `onBreak`). */
   inOffice: number;
+  /** People with an open shift who have stepped out right now. */
+  onBreak: number;
   inOfficePct: number;
   clockedOut: number;
   late: { count: number; names: string[] };
@@ -94,6 +102,11 @@ function toLiveRow(row: repo.LiveRow): LiveAttendanceRow {
         : null,
     leaveHalfDay: row.OnLeave ? row.LeaveHalfDay : null,
     holiday: row.HolidayName,
+    onBreak:
+      row.BreakReason && row.BreakStartUtc && !row.ClockOutUtc
+        ? { reason: row.BreakReason, startUtc: isoUtc(row.BreakStartUtc) }
+        : null,
+    breakMinutes: row.BreakMinutes ?? 0,
   };
 }
 
@@ -128,11 +141,13 @@ export async function getOverview(actor: AuthUser | null = null, officeId?: numb
   // inOffice = open shifts only; shifts already closed today are counted in clockedOut.
   const inOffice = rows.filter((r) => r.ClockInUtc !== null && r.ClockOutUtc === null).length;
   const clockedOut = rows.filter((r) => r.ClockInUtc !== null && r.ClockOutUtc !== null).length;
+  const onBreak = rows.filter((r) => r.ClockOutUtc === null && r.BreakReason !== null).length;
   const late = rows.filter((r) => r.IsLate);
   const taskCompletionPct = percent(todayTasks.completed, todayTasks.total);
   return {
     totalEmployees: rows.length,
     inOffice,
+    onBreak,
     inOfficePct: percent(inOffice, rows.length),
     clockedOut,
     late: { count: late.length, names: late.map((r) => r.Name) },
@@ -268,7 +283,23 @@ export interface AttendanceDevicesDto {
   clockOut: { name: string | null; platform: string | null } | null;
 }
 
-export type AdminAttendanceDto = AttendanceDto & { user: UserRef; devices: AttendanceDevicesDto };
+/** One time the person stepped out during the shift. */
+export interface BreakDto {
+  id: number;
+  reason: string;
+  note: string | null;
+  startUtc: string;
+  /** Null while they are still out. */
+  endUtc: string | null;
+  /** BACK_IN, CLOCK_OUT (clocked out while out), AUTO (the day ended) or ADMIN. */
+  endedBy: string | null;
+}
+
+export type AdminAttendanceDto = AttendanceDto & {
+  user: UserRef;
+  devices: AttendanceDevicesDto;
+  breaks: BreakDto[];
+};
 
 function devicesOf(record: AttendanceRow): AttendanceDevicesDto {
   return {
@@ -293,11 +324,19 @@ async function requireRecordInScope(actor: AuthUser, attendanceId: number) {
 async function adminAttendanceDto(attendanceId: number): Promise<AdminAttendanceDto> {
   const record = await attendanceRepo.findAttendanceById(attendanceId);
   if (!record) throw AppError.notFound('Attendance record not found');
-  const user = await findUserById(record.UserId);
+  const [user, breaks] = await Promise.all([findUserById(record.UserId), listBreaks([attendanceId])]);
   return {
     ...toAttendanceDto(record),
     user: userRef(record.UserId, user?.Name ?? ''),
     devices: devicesOf(record),
+    breaks: (breaks.get(attendanceId) ?? []).map((b) => ({
+      id: b.BreakId,
+      reason: b.Reason,
+      note: b.Note,
+      startUtc: isoUtc(b.StartUtc),
+      endUtc: isoUtc(b.EndUtc),
+      endedBy: b.EndedBy,
+    })),
   };
 }
 

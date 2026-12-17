@@ -19,6 +19,11 @@ export interface LiveRow {
   HolidayName: string | null;
   /** The date is a Saturday or Sunday that is a day off for the employee's office (not made a working day). */
   WeekendOff: boolean;
+  /** The break in progress, when the person has stepped out of an open shift. */
+  BreakReason: string | null;
+  BreakStartUtc: Date | null;
+  /** Minutes of finished breaks in the shift. */
+  BreakMinutes: number | null;
 }
 
 /**
@@ -37,7 +42,8 @@ export async function listLiveRows(
     .query<LiveRow>(
       `SELECT u.UserId, u.Name, u.OfficeId AS HomeOfficeId, ho.Name AS HomeOfficeName,
               a.OfficeId AS ShiftOfficeId, so.Name AS ShiftOfficeName,
-              a.ClockInUtc, a.ClockOutUtc, a.IsLate,
+              a.ClockInUtc, a.ClockOutUtc, a.IsLate, a.BreakMinutes,
+              ob.Reason AS BreakReason, ob.StartUtc AS BreakStartUtc,
               CAST(CASE WHEN lv.LeaveId IS NULL THEN 0 ELSE 1 END AS BIT) AS OnLeave, lv.HalfDay AS LeaveHalfDay,
               hol.Name AS HolidayName,
               -- 1900-01-01 was a Monday, so 5 and 6 are Saturday and Sunday (whatever DATEFIRST is).
@@ -61,6 +67,10 @@ export async function listLiveRows(
          JOIN dbo.Offices ho ON ho.OfficeId = u.OfficeId
          LEFT JOIN dbo.Attendance a ON a.UserId = u.UserId AND a.WorkDate = @date
          LEFT JOIN dbo.Offices so ON so.OfficeId = a.OfficeId
+         OUTER APPLY (
+           SELECT TOP (1) b.Reason, b.StartUtc FROM dbo.AttendanceBreaks b
+            WHERE b.AttendanceId = a.AttendanceId AND b.EndUtc IS NULL
+         ) ob
         WHERE u.IsActive = 1 AND u.Role = N'EMPLOYEE' AND (@userId IS NULL OR u.UserId = @userId)
           AND ${offices}
         ORDER BY u.Name, u.UserId`,
@@ -84,7 +94,7 @@ export async function listReports(workDate: string, officeIds: number[] | null):
   const offices = officeClause(request, 'u.OfficeId', officeIds);
   const result = await request.input('date', sql.Date, dateParam(workDate)).query<ReportRow>(
     `SELECT r.ReportId, u.UserId, u.Name, r.Summary, r.Blockers, r.Notes, r.SubmittedUtc,
-            CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) END
+            CASE WHEN a.ClockOutUtc IS NULL THEN NULL ELSE DATEDIFF(MINUTE, a.ClockInUtc, a.ClockOutUtc) - a.BreakMinutes END
               AS DurationMinutes
        FROM dbo.DailyReports r
        JOIN dbo.Attendance a ON a.AttendanceId = r.AttendanceId

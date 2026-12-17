@@ -10,11 +10,12 @@ import type { Paginated } from '../../utils/apiResponse';
 import { logger } from '../../utils/logger';
 import { combineWorkDateAndTime, nowUtc, toLocalTime, todayWorkDate } from '../../utils/time';
 import { isAdminRole, type AuthUser } from '../auth/auth.types';
-import { officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
+import { adminIdsForOffice, officeFilter, outsideScope, scopeOf } from '../offices/office-scope';
+import { findUserById, listActiveUsers } from '../users/users.repository';
 import { requireAssignableEmployees, teamMemberIds } from '../teams/teams.service';
 import { toAttachmentDto, toTaskDetail, toTaskSummary, toTaskSummaryWithAssignee } from './tasks.mapper';
 import * as repo from './tasks.repository';
-import type { AdminListQuery, CreateTaskInput, UpdateTaskInput } from './tasks.schemas';
+import type { AdminListQuery, CreateTaskInput, ReviewTaskInput, UpdateTaskInput } from './tasks.schemas';
 import type {
   AttachmentDto,
   TaskDetail,
@@ -120,6 +121,9 @@ export async function assertOwnTask(user: AuthUser, taskId: number): Promise<rep
 
 export async function updateStatus(user: AuthUser, taskId: number, status: TaskStatus): Promise<TaskDetail> {
   const own = await assertOwnTask(user, taskId);
+  if (own.Status === 'COMPLETED' && own.ReviewStatus === 'APPROVED') {
+    throw new AppError(409, 'ALREADY_APPROVED', 'This task was approved, so it can no longer be reopened');
+  }
   if (!TRANSITIONS[own.Status].includes(status)) {
     throw AppError.validation(`A ${own.Status} task cannot be moved to ${status}`, {
       fields: [
@@ -143,7 +147,110 @@ export async function updateStatus(user: AuthUser, taskId: number, status: TaskS
     });
   }
   await emitTasksChanged([taskId]);
+  if (status === 'COMPLETED') void askForApproval(user, taskId, own.Title);
   return assigneeDetail(taskId, user.id);
+}
+
+/**
+ * Who approves a person's finished part: an employee's office admins (and the super admin); for an admin given a
+ * task, the super admin.
+ */
+async function reviewersOf(userId: number): Promise<number[]> {
+  const person = await findUserById(userId);
+  if (!person) return [];
+  if (person.Role === 'EMPLOYEE') return adminIdsForOffice(person.OfficeId);
+  return (await listActiveUsers('SUPER_ADMIN')).map((u) => u.UserId);
+}
+
+async function askForApproval(user: AuthUser, taskId: number, title: string): Promise<void> {
+  try {
+    const [reviewers, person] = await Promise.all([reviewersOf(user.id), findUserById(user.id)]);
+    const to = reviewers.filter((id) => id !== user.id);
+    if (to.length === 0) return;
+    await pushService.notifyUsers(to, {
+      title: 'Task awaiting approval',
+      body: `${person?.Name ?? 'Someone'} finished "${title}"`,
+      data: { type: 'TASK_REVIEW', taskId: String(taskId) },
+    });
+  } catch (err) {
+    logger.error({ err, taskId }, 'Could not ask for task approval');
+  }
+}
+
+/**
+ * An admin's decision on one person's finished part: APPROVE it; SEND_BACK to IN_PROGRESS with a note of what to
+ * fix; or REASSIGN the part to someone else (at any time before it is approved), who starts at TODO.
+ */
+export async function reviewTask(
+  actor: AuthUser,
+  taskId: number,
+  input: ReviewTaskInput,
+): Promise<TaskDetail> {
+  const task = await loadTask(taskId);
+  await assertTaskInScope(actor, taskId);
+  const part = await repo.findAssignment(taskId, input.userId);
+  if (!part) {
+    throw AppError.validation('That person is not on this task', {
+      fields: [{ field: 'userId', message: 'not an assignee of this task' }],
+    });
+  }
+  const notWaiting = () =>
+    new AppError(
+      409,
+      'NOT_AWAITING_APPROVAL',
+      'This part is not waiting for approval (it may have changed)',
+      {
+        status: part.Status,
+        reviewStatus: part.ReviewStatus,
+      },
+    );
+
+  if (input.decision === 'APPROVE') {
+    if (!(await withTransaction((tx) => repo.approveAssignment(taskId, input.userId, actor.id, tx)))) {
+      throw notWaiting();
+    }
+    notifyAssignees([input.userId], taskId, task.Title, 'Task approved');
+  } else if (input.decision === 'SEND_BACK') {
+    const sent = await withTransaction((tx) =>
+      repo.sendBackAssignment(taskId, input.userId, actor.id, input.note, tx),
+    );
+    if (!sent) throw notWaiting();
+    void pushService.notifyUsers([input.userId], {
+      title: 'Task sent back',
+      body: `${task.Title}: ${input.note}`,
+      data: { type: 'TASK', taskId: String(taskId) },
+    });
+  } else {
+    if (part.Status === 'COMPLETED' && part.ReviewStatus !== 'PENDING') {
+      throw AppError.validation('An approved part cannot be reassigned', {
+        fields: [{ field: 'userId', message: 'already approved' }],
+      });
+    }
+    if (input.toUserId === input.userId || (await repo.findAssignment(taskId, input.toUserId))) {
+      throw AppError.validation('That person is already on this task', {
+        fields: [{ field: 'toUserId', message: 'already an assignee' }],
+      });
+    }
+    await requireAssignableEmployees([input.toUserId], await scopeOf(actor), 'toUserId', {
+      allowAdmins: actor.role === 'SUPER_ADMIN',
+    });
+    // Same time of day; today if the original day has passed.
+    const today = todayWorkDate();
+    const partDate = fromDateColumn(part.DueWorkDate);
+    const due =
+      partDate >= today
+        ? { dueUtc: part.DueUtc, dueWorkDate: partDate }
+        : { dueUtc: combineWorkDateAndTime(today, toLocalTime(part.DueUtc)), dueWorkDate: today };
+    await withTransaction((tx) => repo.reassignAssignment(taskId, input.userId, input.toUserId, due, tx));
+    void pushService.notifyUsers([input.userId], {
+      title: 'Task reassigned',
+      body: input.note ? `${task.Title}: ${input.note}` : `${task.Title} was given to someone else`,
+      data: { type: 'TASK_REASSIGNED', taskId: String(taskId) },
+    });
+    notifyAssignees([input.toUserId], taskId, task.Title, 'New task assigned');
+  }
+  await emitTasksChanged([taskId]);
+  return adminDetail(taskId);
 }
 
 export async function addAttachment(
@@ -265,9 +372,13 @@ export async function listForAdmin(
   actor: AuthUser,
   query: AdminListQuery,
 ): Promise<Paginated<TaskSummaryWithAssignee>> {
-  const { page, pageSize, officeId, ...filter } = query;
+  const { page, pageSize, officeId, review, ...filter } = query;
   const scope = await taskScope(actor, officeId);
-  const { rows, total } = await repo.listTasksForAdmin({ ...filter, scope }, page, pageSize);
+  const { rows, total } = await repo.listTasksForAdmin(
+    { ...filter, awaitingApproval: review === 'PENDING', scope },
+    page,
+    pageSize,
+  );
   const assignees = await repo.listAssignees(rows.map((r) => r.TaskId));
   return {
     items: rows.map((r) => toTaskSummaryWithAssignee(r, assignees.get(r.TaskId) ?? [])),
@@ -280,7 +391,7 @@ export async function listForAdmin(
 export async function stats(
   actor: AuthUser,
   officeId?: number,
-): Promise<{ pending: number; completed: number }> {
+): Promise<{ pending: number; completed: number; awaitingApproval: number }> {
   return repo.taskStats(await taskScope(actor, officeId));
 }
 

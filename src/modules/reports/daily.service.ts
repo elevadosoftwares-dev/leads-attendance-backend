@@ -46,8 +46,10 @@ export interface AttendanceDayRow extends PersonColumns {
   clockIn: string | null;
   /** Null when not worked or still clocked in. */
   clockOut: string | null;
-  /** Null when not worked or still clocked in. */
+  /** Worked minutes (time away not counted); null when not worked or still clocked in. */
   minutes: number | null;
+  /** Minutes away on breaks (step out / back in); null when not worked. */
+  awayMinutes: number | null;
   method: 'GEOFENCE' | 'MANUAL' | null;
   /** The office clocked in at. */
   site: string | null;
@@ -96,6 +98,8 @@ export interface AttendanceRegister {
 export interface TaskDayRow extends PersonColumns {
   task: { id: number; title: string; priority: 'LOW' | 'MEDIUM' | 'HIGH' };
   status: 'TODO' | 'IN_PROGRESS' | 'COMPLETED' | 'CARRIED_OVER';
+  /** For a completed part: PENDING (waiting for approval) or APPROVED. */
+  review: 'PENDING' | 'APPROVED' | null;
   /** Local `HH:mm` it is due. */
   due: string;
   completedAt: string | null;
@@ -107,7 +111,10 @@ export interface TaskDayRow extends PersonColumns {
 
 export interface TaskDayTotals {
   assigned: number;
+  /** Done and approved. */
   completed: number;
+  /** Done, waiting for approval. */
+  awaitingApproval: number;
   /** Not completed yet (overdue included). */
   open: number;
   overdue: number;
@@ -254,6 +261,7 @@ export async function dailyAttendanceReport(
           clockIn: r ? toLocalTime(r.ClockInUtc, shiftTimezone(r)) : null,
           clockOut: r?.ClockOutUtc ? toLocalTime(r.ClockOutUtc, shiftTimezone(r)) : null,
           minutes: r?.Minutes ?? null,
+          awayMinutes: r ? (r.BreakMinutes ?? 0) : null,
           method: r?.Method ?? null,
           site: r?.SiteName ?? null,
           note: r ? (r.EditReason ?? r.ManualReason) : null,
@@ -306,6 +314,7 @@ export async function dailyTaskReport(actor: AuthUser, range: ReportRange): Prom
       ...person(p),
       task: { id: a.TaskId, title: a.Title, priority: a.Priority },
       status: a.Status,
+      review: done ? (a.ReviewStatus ?? 'APPROVED') : null,
       due: toLocalTime(a.DueUtc),
       completedAt: isoUtc(a.CompletedUtc),
       onTime: done && a.CompletedUtc ? a.CompletedUtc.getTime() <= a.DueUtc.getTime() : null,
@@ -319,7 +328,9 @@ export async function dailyTaskReport(actor: AuthUser, range: ReportRange): Prom
     view: 'daily',
     days: datesBetween(range.from, range.to).map((date) => {
       const rows = byDate.get(date) ?? [];
-      const completed = rows.filter((r) => r.status === 'COMPLETED').length;
+      const done = rows.filter((r) => r.status === 'COMPLETED');
+      const awaitingApproval = done.filter((r) => r.review === 'PENDING').length;
+      const completed = done.length - awaitingApproval;
       return {
         date,
         weekend: calendar.isWeekendOffForAll(date, officeIds),
@@ -329,7 +340,8 @@ export async function dailyTaskReport(actor: AuthUser, range: ReportRange): Prom
         totals: {
           assigned: rows.length,
           completed,
-          open: rows.length - completed,
+          awaitingApproval,
+          open: rows.length - done.length,
           overdue: rows.filter((r) => r.overdue).length,
         },
       };
@@ -452,6 +464,7 @@ export function dailyAttendanceCsv(report: DailyAttendanceReport): string {
         r.clockIn ?? '',
         r.clockOut ?? '',
         hours(r.minutes),
+        r.awayMinutes ? hours(r.awayMinutes) : '',
         r.method ? title(r.method === 'GEOFENCE' ? 'APP' : r.method) : '',
         r.site ?? '',
         leaveLabel(r.leave),
@@ -469,6 +482,7 @@ export function dailyAttendanceCsv(report: DailyAttendanceReport): string {
       'Clock in',
       'Clock out',
       'Hours',
+      'Time away (hours)',
       'Method',
       'Clocked in at',
       'Leave',
@@ -518,6 +532,7 @@ export function dailyTaskCsv(report: DailyTaskReport): string {
       r.task.title,
       title(r.task.priority),
       TASK_STATUS[r.status],
+      r.review === 'PENDING' ? 'Awaiting approval' : r.review === 'APPROVED' ? 'Approved' : '',
       r.due,
       r.completedAt ? localDateTime(new Date(r.completedAt)) : '',
       r.onTime === null ? '' : r.onTime ? 'Yes' : 'No',
@@ -533,6 +548,7 @@ export function dailyTaskCsv(report: DailyTaskReport): string {
       'Task',
       'Priority',
       'Status',
+      'Approval',
       'Due time',
       'Completed at',
       'On time',

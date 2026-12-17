@@ -693,6 +693,93 @@ async function main() {
     expect: 200,
   });
   await exec({
+    op: 'stepOut',
+    folder: 'Attendance (employee)',
+    name: 'Step out (permission)',
+    method: 'post',
+    path: '/attendance/step-out',
+    auth: 'employee',
+    body: { reason: 'PERMISSION', note: 'Bank visit' },
+    expect: 201,
+  });
+  await exec({
+    op: 'stepOut',
+    folder: 'Attendance (employee)',
+    name: 'Already stepped out',
+    exampleFor: 'Step out (permission)',
+    method: 'post',
+    path: '/attendance/step-out',
+    auth: 'employee',
+    body: { reason: 'LUNCH', note: null },
+    expect: 409,
+  });
+  await exec({
+    op: 'backIn',
+    folder: 'Attendance (employee)',
+    name: 'Back in',
+    method: 'post',
+    path: '/attendance/back-in',
+    auth: 'employee',
+    body: { ...fix, device },
+    expect: 200,
+  });
+  await exec({
+    op: 'updateTaskStatus',
+    folder: 'Tasks (employee)',
+    name: 'Mark task done (waits for approval)',
+    method: 'patch',
+    path: '/tasks/:id/status',
+    params: { id: markTask },
+    auth: 'employee',
+    body: { status: 'COMPLETED' },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminReviewTask',
+    folder: 'Admin: tasks',
+    name: 'Send task back with a note',
+    method: 'post',
+    path: '/admin/tasks/:id/review',
+    params: { id: markTask },
+    auth: 'admin',
+    body: { decision: 'SEND_BACK', userId: mark.id, note: 'Please attach the inspection photos.' },
+    expect: 200,
+  });
+  await exec({
+    op: 'updateTaskStatus',
+    folder: 'Tasks (employee)',
+    name: 'Mark task done again',
+    method: 'patch',
+    path: '/tasks/:id/status',
+    params: { id: markTask },
+    auth: 'employee',
+    body: { status: 'COMPLETED' },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminReviewTask',
+    folder: 'Admin: tasks',
+    name: 'Approve task',
+    method: 'post',
+    path: '/admin/tasks/:id/review',
+    params: { id: markTask },
+    auth: 'admin',
+    body: { decision: 'APPROVE', userId: mark.id },
+    expect: 200,
+  });
+  await exec({
+    op: 'adminReviewTask',
+    folder: 'Admin: tasks',
+    name: 'Not awaiting approval',
+    exampleFor: 'Approve task',
+    method: 'post',
+    path: '/admin/tasks/:id/review',
+    params: { id: markTask },
+    auth: 'admin',
+    body: { decision: 'APPROVE', userId: mark.id },
+    expect: 409,
+  });
+  await exec({
     op: 'clockOut',
     folder: 'Attendance (employee)',
     name: 'Clock out with daily report',
@@ -1735,6 +1822,8 @@ async function main() {
   const relogin = await request(app)
     .post('/api/v1/auth/login')
     .send({ email: mark.email, password: 'Changed-pass-1' });
+  // Signing in again ends the earlier session (one device at a time): log out with the new one.
+  tokens.employee = relogin.body.data.accessToken;
   await exec({
     op: 'logout',
     folder: 'Sign out',

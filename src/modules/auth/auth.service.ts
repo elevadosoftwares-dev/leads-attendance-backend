@@ -12,6 +12,7 @@ import { adminIdsForOffice } from '../offices/office-scope';
 import * as officesRepo from '../offices/offices.repository';
 import { toUserDto, type UserDto } from '../users/users.mapper';
 import * as usersRepo from '../users/users.repository';
+import * as devicesRepo from '../devices/devices.repository';
 import * as authRepo from './auth.repository';
 import { generateOpaqueToken, hashToken, refreshTokenExpiry, signAccessToken } from './token.service';
 
@@ -29,10 +30,25 @@ export interface TokenPair {
   refreshToken: string;
 }
 
-async function issueTokens(user: { UserId: number; Role: usersRepo.UserRow['Role'] }): Promise<TokenPair> {
+/**
+ * Starts a session on a new device and ends every other one: the old devices' access tokens stop working (session
+ * version), their refresh tokens are dropped, their live connections closed and their push registrations removed
+ * (the new device registers its own).
+ */
+async function startSession(user: { UserId: number; Role: usersRepo.UserRow['Role'] }): Promise<TokenPair> {
   const refreshToken = generateOpaqueToken();
-  await authRepo.insertRefreshToken(user.UserId, hashToken(refreshToken), refreshTokenExpiry());
-  return { accessToken: signAccessToken({ id: user.UserId, role: user.Role }), refreshToken };
+  const sessionVersion = await withTransaction(async (tx) => {
+    const version = await usersRepo.bumpSessionVersion(user.UserId, tx);
+    await authRepo.deleteAllRefreshTokens(user.UserId, tx);
+    await devicesRepo.deleteTokensForUser(user.UserId, tx);
+    await authRepo.insertRefreshToken(user.UserId, hashToken(refreshToken), refreshTokenExpiry(), tx);
+    return version;
+  });
+  realtime.disconnectUser(user.UserId);
+  return {
+    accessToken: signAccessToken({ id: user.UserId, role: user.Role }, sessionVersion),
+    refreshToken,
+  };
 }
 
 export async function login(email: string, password: string): Promise<TokenPair & { user: UserDto }> {
@@ -45,7 +61,7 @@ export async function login(email: string, password: string): Promise<TokenPair 
   }
   if (!user.IsActive) throw new AppError(403, 'ACCOUNT_INACTIVE', 'Your account has been deactivated');
 
-  const tokens = await issueTokens(user);
+  const tokens = await startSession(user);
   return { ...tokens, user: toUserDto(user) };
 }
 
@@ -89,7 +105,11 @@ export async function refresh(refreshToken: string): Promise<TokenPair> {
   // Another request rotated the same token first: that is a replay.
   if (!rotated) throw await reuseDetected();
 
-  return { accessToken: signAccessToken({ id: user.UserId, role: user.Role }), refreshToken: next };
+  const sessionVersion = await usersRepo.getSessionVersion(user.UserId);
+  return {
+    accessToken: signAccessToken({ id: user.UserId, role: user.Role }, sessionVersion),
+    refreshToken: next,
+  };
 }
 
 export async function logout(userId: number, refreshToken: string): Promise<void> {

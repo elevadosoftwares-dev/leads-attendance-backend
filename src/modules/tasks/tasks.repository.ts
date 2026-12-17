@@ -21,7 +21,14 @@ export interface TaskRow {
   AttachmentCount: number;
   TeamId: number | null;
   TeamName: string | null;
+  /** Per-assignee rows only (null on the roll-up): PENDING once marked done until an admin approves it. */
+  ReviewStatus: ReviewStatus | null;
+  /** Why an admin sent the part back (until it is marked done again). */
+  ReviewNote: string | null;
 }
+
+/** A finished part waits for approval (PENDING) until an admin approves it (APPROVED). */
+export type ReviewStatus = 'PENDING' | 'APPROVED';
 
 export interface AssigneeRow {
   TaskId: number;
@@ -32,6 +39,11 @@ export interface AssigneeRow {
   DueUtc: Date;
   DueWorkDate: Date;
   CompletedUtc: Date | null;
+  ReviewStatus: ReviewStatus | null;
+  ReviewNote: string | null;
+  ReviewedBy: number | null;
+  ReviewedByName: string | null;
+  ReviewedUtc: Date | null;
 }
 
 export interface AttachmentRow {
@@ -51,14 +63,15 @@ const COMMON_COLUMNS = `t.TaskId, t.Title, t.Description, t.CreatedBy, c.Name AS
 
 /** The task with its roll-up status and original due date. */
 const TASK_SELECT = `
-  SELECT ${COMMON_COLUMNS}, t.Status, t.DueUtc, t.DueWorkDate, t.CompletedUtc
+  SELECT ${COMMON_COLUMNS}, t.Status, t.DueUtc, t.DueWorkDate, t.CompletedUtc,
+         CAST(NULL AS NVARCHAR(10)) AS ReviewStatus, CAST(NULL AS NVARCHAR(500)) AS ReviewNote
     FROM dbo.Tasks t
     JOIN dbo.Users c ON c.UserId = t.CreatedBy
     LEFT JOIN dbo.Teams tm ON tm.TeamId = t.TeamId`;
 
 /** The task as one assignee sees it: their own status and due date. */
 const ASSIGNMENT_SELECT = `
-  SELECT ${COMMON_COLUMNS}, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+  SELECT ${COMMON_COLUMNS}, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc, ta.ReviewStatus, ta.ReviewNote
     FROM dbo.TaskAssignees ta
     JOIN dbo.Tasks t ON t.TaskId = ta.TaskId
     JOIN dbo.Users c ON c.UserId = t.CreatedBy
@@ -135,8 +148,10 @@ export async function listAssignees(taskIds: number[], db?: Queryable): Promise<
   const request = await createRequest(db);
   const list = bindIntList(request, 'task', [...new Set(taskIds)]);
   const result = await request.query<AssigneeRow>(
-    `SELECT ta.TaskId, ta.UserId, u.Name, u.Role, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc
+    `SELECT ta.TaskId, ta.UserId, u.Name, u.Role, ta.Status, ta.DueUtc, ta.DueWorkDate, ta.CompletedUtc,
+            ta.ReviewStatus, ta.ReviewNote, ta.ReviewedBy, r.Name AS ReviewedByName, ta.ReviewedUtc
        FROM dbo.TaskAssignees ta JOIN dbo.Users u ON u.UserId = ta.UserId
+       LEFT JOIN dbo.Users r ON r.UserId = ta.ReviewedBy
       WHERE ta.TaskId IN (${list})
       ORDER BY u.Name, u.UserId`,
   );
@@ -176,10 +191,13 @@ export async function refreshRollup(taskId: number, db?: Queryable): Promise<voi
   await request.input('taskId', sql.Int, taskId).query(
     `WITH s AS (
        SELECT COUNT(*) AS Total,
-              SUM(CASE WHEN Status = N'COMPLETED' THEN 1 ELSE 0 END) AS Done,
-              SUM(CASE WHEN Status = N'IN_PROGRESS' THEN 1 ELSE 0 END) AS Started,
+              -- Done means approved (NULL: finished before approvals existed); waiting for approval counts as started.
+              SUM(CASE WHEN Status = N'COMPLETED' AND ISNULL(ReviewStatus, N'APPROVED') = N'APPROVED'
+                       THEN 1 ELSE 0 END) AS Done,
+              SUM(CASE WHEN Status = N'IN_PROGRESS' OR (Status = N'COMPLETED' AND ReviewStatus = N'PENDING')
+                       THEN 1 ELSE 0 END) AS Started,
               SUM(CASE WHEN Status = N'CARRIED_OVER' THEN 1 ELSE 0 END) AS Carried,
-              MAX(CompletedUtc) AS LastDone,
+              MAX(CASE WHEN Status = N'COMPLETED' THEN CompletedUtc END) AS LastDone,
               MAX(DueUtc) AS LastDueUtc,
               MAX(DueWorkDate) AS LastDueWorkDate
          FROM dbo.TaskAssignees WHERE TaskId = @taskId)
@@ -215,10 +233,137 @@ export async function transitionAssignment(
     .input('to', sql.NVarChar(20), toStatus)
     .input('completedUtc', sql.DateTime2(0), completedUtc)
     .query(
-      `UPDATE dbo.TaskAssignees SET Status = @to, CompletedUtc = @completedUtc, UpdatedUtc = SYSUTCDATETIME()
+      // Marking it done asks for approval (and clears an earlier send-back note); reopening drops the request.
+      `UPDATE dbo.TaskAssignees
+          SET Status = @to, CompletedUtc = @completedUtc, UpdatedUtc = SYSUTCDATETIME(),
+              ReviewStatus = CASE WHEN @to = N'COMPLETED' THEN N'PENDING' ELSE NULL END,
+              ReviewNote = CASE WHEN @to = N'COMPLETED' THEN NULL ELSE ReviewNote END,
+              ReviewedBy = CASE WHEN @to = N'COMPLETED' THEN NULL ELSE ReviewedBy END,
+              ReviewedUtc = CASE WHEN @to = N'COMPLETED' THEN NULL ELSE ReviewedUtc END
        WHERE TaskId = @taskId AND UserId = @userId AND Status = @from`,
     );
   return result.rowsAffected[0] === 1;
+}
+
+/** Approves a part waiting for approval; false if it was not waiting (anymore). */
+export async function approveAssignment(
+  taskId: number,
+  userId: number,
+  reviewerId: number,
+  db: Queryable,
+): Promise<boolean> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
+    .input('reviewer', sql.Int, reviewerId)
+    .query(
+      `UPDATE dbo.TaskAssignees
+          SET ReviewStatus = N'APPROVED', ReviewedBy = @reviewer, ReviewedUtc = SYSUTCDATETIME(),
+              UpdatedUtc = SYSUTCDATETIME()
+        WHERE TaskId = @taskId AND UserId = @userId AND Status = N'COMPLETED' AND ReviewStatus = N'PENDING'`,
+    );
+  if (result.rowsAffected[0] !== 1) return false;
+  await refreshRollup(taskId, db);
+  return true;
+}
+
+/** Sends a part waiting for approval back to IN_PROGRESS with the reviewer's note; false if it was not waiting. */
+export async function sendBackAssignment(
+  taskId: number,
+  userId: number,
+  reviewerId: number,
+  note: string,
+  db: Queryable,
+): Promise<boolean> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
+    .input('reviewer', sql.Int, reviewerId)
+    .input('note', sql.NVarChar(500), note)
+    .query(
+      `UPDATE dbo.TaskAssignees
+          SET Status = N'IN_PROGRESS', CompletedUtc = NULL, ReviewStatus = NULL, ReviewNote = @note,
+              ReviewedBy = @reviewer, ReviewedUtc = SYSUTCDATETIME(), UpdatedUtc = SYSUTCDATETIME()
+        WHERE TaskId = @taskId AND UserId = @userId AND Status = N'COMPLETED' AND ReviewStatus = N'PENDING'`,
+    );
+  if (result.rowsAffected[0] !== 1) return false;
+  await refreshRollup(taskId, db);
+  return true;
+}
+
+/**
+ * Hands one person's part to someone else: the new person starts at TODO with the same due time (moved to
+ * `notBefore` if that day has passed), and the old part is removed.
+ */
+export async function reassignAssignment(
+  taskId: number,
+  fromUserId: number,
+  toUserId: number,
+  due: { dueUtc: Date; dueWorkDate: string },
+  db: Queryable,
+): Promise<void> {
+  const request = await createRequest(db);
+  await request
+    .input('taskId', sql.Int, taskId)
+    .input('from', sql.Int, fromUserId)
+    .input('to', sql.Int, toUserId)
+    .input('dueUtc', sql.DateTime2(0), due.dueUtc)
+    .input('dueWorkDate', sql.Date, dateParam(due.dueWorkDate))
+    .query(
+      `DELETE FROM dbo.TaskAssignees WHERE TaskId = @taskId AND UserId = @from;
+       INSERT INTO dbo.TaskAssignees (TaskId, UserId, DueUtc, DueWorkDate) VALUES (@taskId, @to, @dueUtc, @dueWorkDate);`,
+    );
+  await refreshRollup(taskId, db);
+}
+
+/** Unfinished parts due before `beforeDate` (TODO, IN_PROGRESS or CARRIED_OVER), with the person's home office. */
+export async function listOverdueAssignments(
+  beforeDate: string,
+): Promise<
+  { TaskId: number; UserId: number; OfficeId: number; Status: TaskStatus; DueUtc: Date; Title: string }[]
+> {
+  const request = await createRequest();
+  const result = await request.input('before', sql.Date, dateParam(beforeDate)).query(
+    `SELECT ta.TaskId, ta.UserId, u.OfficeId, ta.Status, ta.DueUtc, t.Title
+       FROM dbo.TaskAssignees ta
+       JOIN dbo.Users u ON u.UserId = ta.UserId
+       JOIN dbo.Tasks t ON t.TaskId = ta.TaskId
+      WHERE ta.DueWorkDate < @before AND ta.Status IN (N'TODO', N'IN_PROGRESS', N'CARRIED_OVER')
+        AND u.IsActive = 1
+      ORDER BY ta.UserId, ta.DueUtc`,
+  );
+  return result.recordset;
+}
+
+/**
+ * Rolls an unfinished part on to a later day. Work already started stays IN_PROGRESS; anything else becomes
+ * CARRIED_OVER. Only parts still unfinished and still due before `dueWorkDate` are moved.
+ */
+export async function rollOverAssignment(
+  taskId: number,
+  userId: number,
+  dueUtc: Date,
+  dueWorkDate: string,
+  db: Queryable,
+): Promise<boolean> {
+  const request = await createRequest(db);
+  const result = await request
+    .input('taskId', sql.Int, taskId)
+    .input('userId', sql.Int, userId)
+    .input('dueUtc', sql.DateTime2(0), dueUtc)
+    .input('dueWorkDate', sql.Date, dateParam(dueWorkDate))
+    .query(
+      `UPDATE dbo.TaskAssignees
+          SET Status = CASE WHEN Status = N'IN_PROGRESS' THEN N'IN_PROGRESS' ELSE N'CARRIED_OVER' END,
+              DueUtc = @dueUtc, DueWorkDate = @dueWorkDate, UpdatedUtc = SYSUTCDATETIME()
+        WHERE TaskId = @taskId AND UserId = @userId AND DueWorkDate < @dueWorkDate
+          AND Status IN (N'TODO', N'IN_PROGRESS', N'CARRIED_OVER')`,
+    );
+  if (result.rowsAffected[0] !== 1) return false;
+  await refreshRollup(taskId, db);
+  return true;
 }
 
 /** Moves one assignee's part to a later date. */
@@ -377,6 +522,8 @@ export async function taskInScope(taskId: number, scope: TaskScope): Promise<boo
 
 export interface AdminTaskFilter {
   status?: TaskStatus;
+  /** Only tasks with a part waiting for approval. */
+  awaitingApproval?: boolean;
   assigneeId?: number;
   teamId?: number;
   date?: string;
@@ -394,6 +541,7 @@ export async function listTasksForAdmin(
     .input('status', sql.NVarChar(20), filter.status ?? null)
     .input('assigneeId', sql.Int, filter.assigneeId ?? null)
     .input('teamId', sql.Int, filter.teamId ?? null)
+    .input('awaiting', sql.Bit, filter.awaitingApproval === true)
     .input('date', sql.Date, filter.date ? dateParam(filter.date) : null)
     .input('offset', sql.Int, (page - 1) * pageSize)
     .input('pageSize', sql.Int, pageSize);
@@ -401,6 +549,8 @@ export async function listTasksForAdmin(
                    AND (@assigneeId IS NULL OR EXISTS (
                          SELECT 1 FROM dbo.TaskAssignees fa WHERE fa.TaskId = t.TaskId AND fa.UserId = @assigneeId))
                    AND (@teamId IS NULL OR t.TeamId = @teamId)
+                   AND (@awaiting = 0 OR EXISTS (
+                         SELECT 1 FROM dbo.TaskAssignees pa WHERE pa.TaskId = t.TaskId AND pa.ReviewStatus = N'PENDING'))
                    AND (@date IS NULL OR t.DueWorkDate = @date)
                    AND ${offices}`;
   const result = await request.query(
@@ -413,13 +563,19 @@ export async function listTasksForAdmin(
   return { total: recordsets[0][0].Total, rows: recordsets[1] };
 }
 
-export async function taskStats(scope: TaskScope): Promise<{ pending: number; completed: number }> {
+export async function taskStats(
+  scope: TaskScope,
+): Promise<{ pending: number; completed: number; awaitingApproval: number }> {
   const request = await createRequest();
   const offices = taskScopeClause(request, scope);
-  const result = await request.query<{ pending: number; completed: number }>(
+  const result = await request.query<{ pending: number; completed: number; awaitingApproval: number }>(
     `SELECT ISNULL(SUM(CASE WHEN t.Status <> N'COMPLETED' THEN 1 ELSE 0 END), 0) AS pending,
-            ISNULL(SUM(CASE WHEN t.Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed
-       FROM dbo.Tasks t WHERE ${offices}`,
+            ISNULL(SUM(CASE WHEN t.Status = N'COMPLETED' THEN 1 ELSE 0 END), 0) AS completed,
+            ISNULL(SUM(CASE WHEN pend.Waiting IS NOT NULL THEN 1 ELSE 0 END), 0) AS awaitingApproval
+       FROM dbo.Tasks t
+       OUTER APPLY (SELECT TOP (1) 1 AS Waiting FROM dbo.TaskAssignees pa
+                     WHERE pa.TaskId = t.TaskId AND pa.ReviewStatus = N'PENDING') pend
+      WHERE ${offices}`,
   );
   return result.recordset[0]!;
 }

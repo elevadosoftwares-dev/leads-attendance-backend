@@ -360,13 +360,28 @@ describe('teams and group tasks', () => {
     expect((await get(mark, '/tasks')).body.data.items.map((t: { id: number }) => t.id)).toEqual([id]);
     await patch(mark, `/tasks/${id}/status`, { status: 'IN_PROGRESS' });
     const markDone = await patch(mark, `/tasks/${id}/status`, { status: 'COMPLETED' });
-    expect(markDone.body.data).toMatchObject({ status: 'COMPLETED', progress: { completed: 1, total: 2 } });
+    // Done, waiting for the admin's approval: it counts as finished once approved.
+    expect(markDone.body.data).toMatchObject({
+      status: 'COMPLETED',
+      reviewStatus: 'PENDING',
+      progress: { completed: 0, total: 2 },
+      awaitingApproval: 1,
+    });
     expect((await get(john, `/tasks/${id}`)).body.data.status).toBe('TODO');
 
     // The admin sees the roll-up: in progress until John finishes too.
     expect((await get(hqAdmin, `/tasks/${id}`)).body.data.status).toBe('IN_PROGRESS');
     await patch(john, `/tasks/${id}/status`, { status: 'IN_PROGRESS' });
     await patch(john, `/tasks/${id}/status`, { status: 'COMPLETED' });
+    const waiting = (await get(hqAdmin, `/tasks/${id}`)).body.data;
+    expect(waiting).toMatchObject({ status: 'IN_PROGRESS', awaitingApproval: 2 });
+    for (const userId of [mark.id, john.id]) {
+      const approved = await request(app)
+        .post(`/api/v1/admin/tasks/${id}/review`)
+        .set(auth(hqAdmin))
+        .send({ decision: 'APPROVE', userId });
+      expect(approved.status).toBe(200);
+    }
     const done = (await get(hqAdmin, `/tasks/${id}`)).body.data;
     expect(done).toMatchObject({ status: 'COMPLETED', progress: { completed: 2, total: 2 } });
     expect(done.completedUtc).toMatch(/Z$/);
